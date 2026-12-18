@@ -100,8 +100,8 @@ test("导入正文 gzip 压缩并可通过 Worker API 阅读", async (t) => {
   assert.ok(femaleList.categories.includes("甜宠"));
   const maleList = await (await worker.fetch(new Request("https://novel.test/api/books?audience=male&category=古代言情"), env, {})).json();
   assert.equal(maleList.total, 0);
-  assert.deepEqual(maleList.categories, ["都市", "重生", "官场", "情欲类"]);
-  assert.deepEqual(maleList.categoryGroups.male, ["都市", "重生", "官场", "情欲类"]);
+  assert.deepEqual(maleList.categories, ["都市", "重生", "官场", "言情"]);
+  assert.deepEqual(maleList.categoryGroups.male, ["都市", "重生", "官场", "言情"]);
 
   const detail = await (await worker.fetch(new Request(`https://novel.test/api/books/${seeded.bookId}`), env, {})).json();
   assert.equal(detail.book.license, "原创演示文本");

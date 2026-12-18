@@ -11,8 +11,8 @@ import { downloadCandidate } from "../src/sources.js";
 import { parseLocalBook } from "../scripts/books.mjs";
 
 test("男频严格四类，女频分类不改", () => {
-  assert.deepEqual(CATEGORY_GROUPS.male, ["都市", "重生", "官场", "情欲类"]);
-  assert.deepEqual(categoriesForAudience("male"), ["都市", "重生", "官场", "情欲类"]);
+  assert.deepEqual(CATEGORY_GROUPS.male, ["都市", "重生", "官场", "言情"]);
+  assert.deepEqual(categoriesForAudience("male"), ["都市", "重生", "官场", "言情"]);
   for (const category of ["言情", "古代言情", "现代言情", "青春校园", "职场", "家庭", "穿越", "重生", "甜宠", "虐恋"]) {
     assert.ok(CATEGORY_GROUPS.female.includes(category), category);
     assert.ok(ALL_CATEGORIES.includes(category), category);
@@ -29,8 +29,8 @@ test("分类别名与公开书源英文主题映射", () => {
   assert.equal(normalizeCategory("Science Fiction"), "其他");
   assert.equal(normalizeCategory("玄幻"), "其他");
   assert.equal(normalizeCategory("仕途小说"), "官场");
-  assert.equal(normalizeCategory("情欲"), "情欲类");
-  assert.equal(normalizeCategory("Erotic Fiction"), "情欲类");
+  assert.equal(normalizeCategory("情欲"), "言情");
+  assert.equal(normalizeCategory("Erotic Fiction"), "言情");
   assert.equal(normalizeCategory("Mystery"), "悬疑");
   assert.deepEqual(
     resolveCategoryAndAudience({ category: "经典", subjects: ["Romance", "Love stories"] }),
@@ -50,7 +50,7 @@ test("分类别名与公开书源英文主题映射", () => {
   );
   assert.deepEqual(
     resolveCategoryAndAudience({ category: "情欲" }),
-    { category: "情欲类", audience: "male" },
+    { category: "言情", audience: "male" },
   );
   assert.deepEqual(
     resolveCategoryAndAudience({ category: "玄幻", audience: "男频" }),

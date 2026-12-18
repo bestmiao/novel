@@ -5,7 +5,7 @@ export const AUDIENCES = [
 ];
 
 export const CATEGORY_GROUPS = {
-  male: ["都市", "重生", "官场", "情欲类"],
+  male: ["都市", "重生", "官场", "言情"],
   female: ["言情", "古代言情", "现代言情", "青春校园", "职场", "家庭", "穿越", "重生", "甜宠", "虐恋", "都市", "历史", "悬疑", "灵异", "奇幻"],
   general: ["经典", "其他"],
 };
@@ -20,7 +20,7 @@ const FEMALE_CATEGORIES = new Set([
   "言情", "古代言情", "现代言情", "青春校园", "职场", "家庭", "穿越", "重生", "甜宠", "虐恋",
 ]);
 const MALE_CATEGORIES = new Set(CATEGORY_GROUPS.male);
-const MALE_ONLY_CATEGORIES = new Set(["官场", "情欲类"]);
+const MALE_ONLY_CATEGORIES = new Set(["官场"]);
 
 const CATEGORY_ALIASES = new Map(Object.entries({
   "言情小说": "言情",
@@ -44,13 +44,14 @@ const CATEGORY_ALIASES = new Map(Object.entries({
   "官场文学": "官场",
   "仕途": "官场",
   "仕途小说": "官场",
-  "情欲": "情欲类",
-  "情欲小说": "情欲类",
-  "情色": "情欲类",
-  "情色小说": "情欲类",
-  "艳情": "情欲类",
-  "艳情小说": "情欲类",
-  "成人小说": "情欲类",
+  "情欲类": "言情",
+  "情欲": "言情",
+  "情欲小说": "言情",
+  "情色": "言情",
+  "情色小说": "言情",
+  "艳情": "言情",
+  "艳情小说": "言情",
+  "成人小说": "言情",
   "历史小说": "历史",
   "悬疑推理": "悬疑",
   "推理": "悬疑",
@@ -74,7 +75,7 @@ const CATEGORY_ALIASES = new Map(Object.entries({
 }));
 
 const CATEGORY_PATTERNS = [
-  [/情欲类|情欲|情色|艳情|成人小说|erotic fiction|erotica/i, "情欲类"],
+  [/情欲类|情欲|情色|艳情|成人小说|erotic fiction|erotica/i, "言情"],
   [/官场|仕途|political fiction|bureaucracy fiction/i, "官场"],
   [/古代言情|古言|historical romance/i, "古代言情"],
   [/现代言情|现言|contemporary romance|modern romance/i, "现代言情"],
@@ -125,6 +126,10 @@ export function inferAudience(categoryValue, hint = "") {
   const category = normalizeCategory(categoryValue, "");
   const text = String(hint || "");
   if (MALE_ONLY_CATEGORIES.has(category)) return "male";
+  if (category === "言情") {
+    if (/情欲类|情欲|情色|艳情|成人小说|erotic fiction|erotica/i.test(text)) return "male";
+    return "female";
+  }
   if (category === "重生" || category === "都市") {
     if (/女频|女主|言情|爱情|romance|love stories|甜宠|虐恋/i.test(text)) return "female";
     if (/男频|男主|官场|仕途|情欲|情色/i.test(text)) return "male";
@@ -151,7 +156,7 @@ export function resolveCategoryAndAudience(input = {}) {
   const requested = normalizeAudience(input.audience, inferred);
   let audience = requested === "general" ? inferred : requested;
 
-  // 男频严格只有都市、重生、官场、情欲类。显式标男频但分类不在四类时，
+  // 男频严格只有都市、重生、官场、言情（情欲等来源词内部映射到言情）。显式标男频但分类不在四类时，
   // 先看主题里能否映射到四类；不能则归通用/其他，不保留已删除男频分类。
   if (audience === "male" && !MALE_CATEGORIES.has(category)) {
     const mapped = normalizeCategory(hint, "");
