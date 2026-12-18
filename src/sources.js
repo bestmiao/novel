@@ -176,7 +176,7 @@ export function normalizeSource(source, index = 0) {
     limitPerRun: clampInt(source.limitPerRun, 1, 10, 1),
     maxBookBytes: clampInt(source.maxBookBytes, 1024 * 1024, 64 * 1024 * 1024, 12 * 1024 * 1024),
     category: normalizeCategory(source.category, "其他"),
-    maxExaminedPerRun: clampInt(source.maxExaminedPerRun, 1, 50, 20),
+    maxExaminedPerRun: clampInt(source.maxExaminedPerRun, 1, 12, 8),
   };
 }
 

@@ -21,7 +21,7 @@ export function chunkBytes(data, chunkBytes = CONTENT_CHUNK_BYTES) {
   return chunks;
 }
 
-async function batch(env, statements, size = 40) {
+async function batch(env, statements, size = 80) {
   for (let i = 0; i < statements.length; i += size) {
     await env.DB.batch(statements.slice(i, i + size));
   }

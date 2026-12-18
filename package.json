@@ -10,7 +10,7 @@
   "private": true,
   "scripts": {
     "books": "node scripts/books.mjs",
-    "check": "node --check src/categories.js && node --check src/index.js && node --check src/ui.js && node --check src/text.js && node --check src/sources.js && node --check src/manual-sync.js && node --check src/storage.js && node --check scripts/books.mjs && node --check scripts/sync-sources.mjs && node --test",
+    "check": "node --check src/categories.js && node --check src/index.js && node --check src/ui.js && node --check src/text.js && node --check src/sources.js && node --check src/manual-sync.js && node --check src/storage.js && node --check src/simplified.js && node --check scripts/books.mjs && node --check scripts/sync-sources.mjs && node --test",
     "db:migrate:local": "wrangler d1 migrations apply novel-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply novel-db --remote",
     "deploy": "wrangler deploy",
@@ -22,5 +22,8 @@
     "deploy:cf": "npm run db:migrate:remote && wrangler deploy"
   },
   "type": "module",
-  "version": "1.0.0"
+  "version": "1.0.0",
+  "dependencies": {
+    "opencc-js": "^1.4.2"
+  }
 }

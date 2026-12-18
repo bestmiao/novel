@@ -1,9 +1,21 @@
-import { countWords, gzipText, makeBookId, packChapters, sha256Hex } from "./text.js";
+import { countWords, gunzipToText, gzipText, makeBookId, packChapters, sha256Hex } from "./text.js";
 import { downloadCandidate, fetchLimited, listCandidates, normalizeSource, parseSourcesConfig, SkipBookError, sourceKey } from "./sources.js";
-import { deleteContentObjects, MAX_COVER_BYTES, putContentObject } from "./storage.js";
+import { deleteContentObjects, MAX_COVER_BYTES, putContentObject, readContentObject } from "./storage.js";
+import { convertBookToSimplified } from "./simplified.js";
 import { resolveCategory } from "./categories.js";
 
 const COLORS = ["#0f766e", "#7c3f21", "#274c77", "#9a3412", "#365314", "#6d28d9", "#9f1239", "#155e75"];
+
+// Workers Free: 50 external subrequests/invocation, and every redirect hop counts.
+// Keep a hard, conservative fetch-call budget (counting each call as up to two
+// subrequests) and rotate through sources instead of touching all of them.
+export const SYNC_SOURCES_PER_RUN = 3;
+export const SYNC_FETCH_CALL_BUDGET = 18;
+export const SYNC_ESTIMATED_SUBREQUESTS_PER_FETCH = 2;
+const SYNC_DOWNLOAD_ATTEMPTS_PER_SOURCE = 2;
+const SYNC_DOWNLOAD_ATTEMPTS_PER_RUN = 6;
+
+class SyncBudgetError extends Error {}
 
 function colorFor(value) {
   let hash = 0;
@@ -31,8 +43,12 @@ async function run(env, sql, ...params) {
   return env.DB.prepare(sql).bind(...params).run();
 }
 
-export async function importBook(env, input, options = {}) {
+export async function importBook(env, inputInput, options = {}) {
   if (!env.DB) throw new Error("缺少 DB 绑定");
+  const input = options.convertSimplified === false ? inputInput : convertBookToSimplified(inputInput);
+  if (input.simplifiedAssessment?.clearlyTraditional) {
+    throw new SkipBookError("繁体转换后仍明显残留繁体，已跳过");
+  }
   const chapters = (input.chapters || []).filter((chapter) => chapter?.content?.trim());
   if (!chapters.length) throw new SkipBookError("没有可导入章节");
   const title = String(input.title || "未命名").trim();
@@ -41,19 +57,19 @@ export async function importBook(env, input, options = {}) {
   const sourceId = input.sourceId ? String(input.sourceId) : null;
   const contentHash = await sha256Hex(chapters.map((c) => `${c.title}\n${c.content}`).join("\n\u0000\n"));
 
-  let existing = null;
-  if (sourceId) existing = await first(env, "SELECT * FROM books WHERE source_type=? AND source_id=?", sourceType, sourceId);
-  if (!existing && input.id) existing = await first(env, "SELECT * FROM books WHERE id=?", input.id);
-  if (!existing) {
-    existing = await first(
-      env,
-      "SELECT * FROM books WHERE lower(title)=lower(?) AND lower(author)=lower(?) LIMIT 1",
-      title,
-      author,
-    );
-    if (existing && sourceId && existing.source_id && existing.source_id !== sourceId) {
-      return { status: "skipped", reason: "duplicate-title-author", bookId: existing.id, contentHash };
-    }
+  const existingRows = await all(env, `SELECT * FROM books
+    WHERE (source_id IS NOT NULL AND source_type=? AND source_id=?)
+       OR id=?
+       OR (lower(title)=lower(?) AND lower(author)=lower(?))
+    LIMIT 10`, sourceType, sourceId || "", input.id || "", title, author);
+  let existing = existingRows.find((row) => sourceId && row.source_type === sourceType && row.source_id === sourceId)
+    || existingRows.find((row) => input.id && row.id === input.id)
+    || existingRows[0]
+    || null;
+  if (existing && sourceId && existing.source_id && existing.source_id !== sourceId
+      && !(existing.source_type === sourceType && existing.source_id === sourceId)
+      && existing.id !== input.id) {
+    return { status: "skipped", reason: "duplicate-title-author", bookId: existing.id, contentHash };
   }
   if (existing?.content_hash === contentHash && !options.force) {
     return { status: "skipped", reason: "unchanged", bookId: existing.id, contentHash };
@@ -85,7 +101,7 @@ export async function importBook(env, input, options = {}) {
   let coverData = input.cover?.data || null;
   let coverMime = input.cover?.type || "";
   let coverName = input.cover?.name || "";
-  if (!coverData && input.coverUrl) {
+  if (!coverData && input.coverUrl && !options.skipCoverFetch) {
     try {
       const fetched = await fetchLimited(input.coverUrl, {
         fetchImpl: options.fetchImpl || fetch,
@@ -123,15 +139,15 @@ export async function importBook(env, input, options = {}) {
   const statements = [
     env.DB.prepare(`INSERT INTO books (
       id,title,author,category,audience,intro,status,cover_key,cover_type,color,word_count,chapter_count,views,published,
-      source_type,source_id,source_name,source_url,license,content_hash,created_at,updated_at
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      source_type,source_id,source_name,source_url,license,content_hash,created_at,updated_at,simplified_at
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET
       title=excluded.title, author=excluded.author, category=excluded.category, audience=excluded.audience, intro=excluded.intro,
       status=excluded.status, cover_key=excluded.cover_key, cover_type=excluded.cover_type, color=excluded.color,
       word_count=excluded.word_count, chapter_count=excluded.chapter_count, published=excluded.published,
       source_type=excluded.source_type, source_id=excluded.source_id, source_name=excluded.source_name,
       source_url=excluded.source_url, license=excluded.license, content_hash=excluded.content_hash,
-      updated_at=excluded.updated_at`).bind(
+      updated_at=excluded.updated_at, simplified_at=excluded.simplified_at`).bind(
       bookId,
       title,
       author,
@@ -154,6 +170,7 @@ export async function importBook(env, input, options = {}) {
       contentHash,
       existing?.created_at || now,
       now,
+      options.convertSimplified === false ? null : now,
     ),
     env.DB.prepare("DELETE FROM chapters WHERE book_id=?").bind(bookId),
   ];
@@ -164,8 +181,8 @@ export async function importBook(env, input, options = {}) {
       ).bind(bookId, chapter.idx, chapter.title, chapter.wordCount, chapter.packKey, chapter.packIndex));
     }
   }
-  for (let i = 0; i < statements.length; i += 80) {
-    await env.DB.batch(statements.slice(i, i + 80));
+  for (let i = 0; i < statements.length; i += 100) {
+    await env.DB.batch(statements.slice(i, i + 100));
   }
 
   const keep = new Set([...packs.map((pack) => pack.key), coverKey].filter(Boolean));
@@ -196,19 +213,161 @@ async function recordSyncItem(env, candidate, status, bookId, message, contentHa
   candidate.sourceType, String(candidate.sourceId), bookId || null, status, message || null, contentHash, new Date().toISOString());
 }
 
+function syncItemStatement(env, candidate, status, bookId, message, contentHash = null) {
+  return env.DB.prepare(`INSERT INTO sync_items (source_type,source_id,book_id,status,message,content_hash,updated_at)
+    VALUES (?,?,?,?,?,?,?)
+    ON CONFLICT(source_type,source_id) DO UPDATE SET
+      book_id=excluded.book_id, status=excluded.status, message=excluded.message,
+      content_hash=excluded.content_hash, updated_at=excluded.updated_at`)
+    .bind(candidate.sourceType, String(candidate.sourceId), bookId || null, status, message || null, contentHash, new Date().toISOString());
+}
+
+async function seenCandidates(env, candidates) {
+  const seen = new Map();
+  if (!candidates.length) return seen;
+  const types = [...new Set(candidates.map((candidate) => candidate.sourceType))];
+  // D1 bound-parameter limit is 100; chunk IDs well below it and do one
+  // joined query per chunk instead of two queries per candidate.
+  for (let i = 0; i < candidates.length; i += 40) {
+    const chunk = candidates.slice(i, i + 40);
+    const ids = [...new Set(chunk.map((candidate) => String(candidate.sourceId)))];
+    const rows = await all(env, `SELECT sync_items.*, books.id AS existing_book_id
+      FROM sync_items LEFT JOIN books ON books.id=sync_items.book_id
+      WHERE sync_items.source_type IN (${types.map(() => "?").join(",")})
+        AND sync_items.source_id IN (${ids.map(() => "?").join(",")})`, ...types, ...ids);
+    for (const row of rows) seen.set(`${row.source_type}\u0000${row.source_id}`, row);
+  }
+  return seen;
+}
+
+function candidateClearlyOutsideCategories(candidate) {
+  const subjects = (candidate.subjects || []).filter(Boolean);
+  if (!subjects.length) return false;
+  return resolveCategory({
+    category: candidate.category,
+    subjects,
+    intro: candidate.intro,
+    title: candidate.title,
+  }) === "其他";
+}
+
+async function readRotation(env) {
+  const row = await first(env, "SELECT * FROM sync_rotation WHERE id=1").catch(() => null);
+  return {
+    nextIndex: Math.max(0, Number(row?.next_index || 0) || 0),
+    cycle: Math.max(1, Number(row?.cycle || 1) || 1),
+  };
+}
+
+async function writeRotation(env, nextIndex, cycle) {
+  await run(env, `INSERT INTO sync_rotation (id,next_index,cycle,updated_at) VALUES (1,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET next_index=excluded.next_index, cycle=excluded.cycle, updated_at=excluded.updated_at`,
+  nextIndex, cycle, new Date().toISOString()).catch(() => {});
+}
+
+
+async function convertOneExistingBook(env) {
+  const book = await first(env, `SELECT * FROM books
+    WHERE simplified_at IS NULL ORDER BY created_at ASC LIMIT 1`).catch(() => null);
+  if (!book) return null;
+  try {
+    const chapterRows = await all(env, `SELECT idx,title,pack_key,pack_index
+      FROM chapters WHERE book_id=? ORDER BY idx`, book.id);
+    const packKeys = [...new Set(chapterRows.map((row) => row.pack_key))];
+    const packs = new Map();
+    for (const key of packKeys) {
+      const object = await readContentObject(env, key);
+      if (!object) throw new Error(`正文包缺失：${key}`);
+      packs.set(key, JSON.parse(await gunzipToText(object.body)));
+    }
+    const chapters = chapterRows.map((row) => ({
+      title: row.title,
+      content: packs.get(row.pack_key)?.[row.pack_index]?.content || "",
+    }));
+    const imported = await importBook(env, {
+      id: book.id,
+      title: book.title,
+      author: book.author,
+      category: book.category,
+      intro: book.intro,
+      status: book.status,
+      color: book.color,
+      published: book.published !== 0,
+      sourceType: book.source_type,
+      sourceId: book.source_id,
+      sourceName: book.source_name,
+      sourceUrl: book.source_url,
+      license: book.license,
+      chapters,
+    }, { force: true, skipCoverFetch: true });
+    return { status: "converted", bookId: book.id, title: imported.title };
+  } catch (error) {
+    if (error instanceof SkipBookError) {
+      const objects = await all(env, `SELECT object_key AS key FROM content_objects WHERE book_id=?`, book.id)
+        .catch(() => []);
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM chapters WHERE book_id=?").bind(book.id),
+        env.DB.prepare("DELETE FROM books WHERE id=?").bind(book.id),
+      ]).catch(() => {});
+      if (objects.length) await deleteContentObjects(env, objects.map((row) => row.key)).catch(() => {});
+      if (book.source_id) {
+        await recordSyncItem(env, {
+          sourceType: book.source_type,
+          sourceId: book.source_id,
+        }, "skipped", null, error.message).catch(() => {});
+      }
+      return { status: "deleted", bookId: book.id, title: book.title, reason: error.message };
+    }
+    return { status: "error", bookId: book.id, title: book.title, reason: String(error?.message || error) };
+  }
+}
+
 export async function syncSources(env, options = {}) {
   if (!env.DB) throw new Error("缺少 DB 绑定");
-  const fetchImpl = options.fetchImpl || fetch;
-  const sources = options.sources
+  const rawFetch = options.fetchImpl || fetch;
+  const fetchBudget = Math.min(24, Math.max(1,
+    Number(options.fetchBudget || env.BOOK_SYNC_FETCH_BUDGET || SYNC_FETCH_CALL_BUDGET) || SYNC_FETCH_CALL_BUDGET));
+  let fetchCalls = 0;
+  const fetchImpl = async (...args) => {
+    if (fetchCalls >= fetchBudget) throw new SyncBudgetError("本批子请求预算已用完，下次继续");
+    fetchCalls++;
+    return rawFetch(...args);
+  };
+  const allSources = (options.sources
     ? options.sources.map((source, index) => normalizeSource(source, index))
-    : parseSourcesConfig(env.BOOK_SOURCES_JSON);
-  const maxBooksPerRun = Math.min(20, Math.max(1, Number(options.maxBooksPerRun || env.BOOK_SYNC_MAX_BOOKS || 6) || 6));
+    : parseSourcesConfig(env.BOOK_SOURCES_JSON)).filter((item) => item.enabled);
+  const sourcesPerRun = Math.min(5, Math.max(1,
+    Number(options.sourcesPerRun || env.BOOK_SYNC_SOURCES_PER_RUN || SYNC_SOURCES_PER_RUN) || SYNC_SOURCES_PER_RUN));
+  const maxBooksPerRun = Math.min(sourcesPerRun, Math.max(1,
+    Number(options.maxBooksPerRun || env.BOOK_SYNC_MAX_BOOKS || sourcesPerRun) || sourcesPerRun));
   const maxStorageBytes = Math.min(480 * 1024 * 1024, Math.max(10 * 1024 * 1024,
     Number(options.maxStorageBytes || env.BOOK_SYNC_MAX_STORAGE_BYTES || 450 * 1024 * 1024) || 450 * 1024 * 1024));
-  const storage = await first(env, "SELECT COALESCE(SUM(total_bytes),0) AS bytes FROM content_objects").catch(() => ({ bytes: 0 }));
+  const [storage, rotation] = await Promise.all([
+    first(env, "SELECT COALESCE(SUM(total_bytes),0) AS bytes FROM content_objects").catch(() => ({ bytes: 0 })),
+    readRotation(env),
+  ]);
+  const totalSources = allSources.length;
+  const startIndex = totalSources ? rotation.nextIndex % totalSources : 0;
+  const selected = [];
+  for (let i = 0; i < Math.min(sourcesPerRun, totalSources); i++) {
+    selected.push(allSources[(startIndex + i) % totalSources]);
+  }
   const summary = {
     startedAt: new Date().toISOString(),
     maxBooksPerRun,
+    sourcesPerRun,
+    totalSources,
+    fetchBudget,
+    fetchCalls: 0,
+    estimatedSubrequests: 0,
+    rotation: {
+      startIndex,
+      nextIndex: startIndex,
+      cycle: rotation.cycle,
+      selectedSources: selected.map((source) => source.name),
+      completedSources: 0,
+      deferredSources: [],
+    },
     storageBytesBefore: Number(storage?.bytes || 0),
     sources: [],
   };
@@ -217,43 +376,82 @@ export async function syncSources(env, options = {}) {
     summary.finishedAt = new Date().toISOString();
     return summary;
   }
-  let importedThisRun = 0;
 
-  for (const source of sources.filter((item) => item.enabled)) {
-    if (importedThisRun >= maxBooksPerRun) break;
+  summary.existingConversion = await convertOneExistingBook(env);
+
+  // One bulk state query for the whole batch.
+  const stateByKey = new Map();
+  if (selected.length) {
+    const keys = selected.map(sourceKey);
+    const rows = await all(env, `SELECT * FROM sync_state WHERE source_key IN (${keys.map(() => "?").join(",")})`, ...keys)
+      .catch(() => []);
+    for (const row of rows) stateByKey.set(row.source_key, row);
+  }
+
+  let importedThisRun = 0;
+  let downloadAttemptsThisRun = 0;
+  let completedSources = 0;
+
+  for (const source of selected) {
+    // Reserve enough calls for a list + resolve/download attempt. If the
+    // previous sources used the budget, leave this source first next run.
+    if (completedSources > 0 && fetchCalls > fetchBudget - 6) {
+      summary.rotation.deferredSources.push(source.name);
+      break;
+    }
     const key = sourceKey(source);
-    const state = await first(env, "SELECT * FROM sync_state WHERE source_key=?", key);
-    const result = { name: source.name, type: source.type, imported: 0, updated: 0, skipped: 0, errors: 0, examined: 0, books: [] };
+    const state = stateByKey.get(key);
+    const result = {
+      name: source.name, type: source.type, imported: 0, updated: 0,
+      skipped: 0, errors: 0, examined: 0, downloadAttempts: 0, deferred: false, books: [],
+    };
     summary.sources.push(result);
+    let sourceCompleted = false;
     try {
       const { candidates, nextCursor } = await listCandidates(source, state?.cursor || "1", fetchImpl);
+      const seen = await seenCandidates(env, candidates);
+      const ordered = candidates.map((candidate, index) => ({
+        candidate,
+        index,
+        seen: seen.get(`${candidate.sourceType}\u0000${String(candidate.sourceId)}`),
+      })).sort((a, b) => {
+        const aDone = a.seen && (a.seen.status === "deleted" || a.seen.existing_book_id) ? 1 : 0;
+        const bDone = b.seen && (b.seen.status === "deleted" || b.seen.existing_book_id) ? 1 : 0;
+        return aDone - bDone || a.index - b.index;
+      });
       let reachedEnd = true;
-      for (const candidate of candidates) {
-        if (result.imported + result.updated >= source.limitPerRun || importedThisRun >= maxBooksPerRun) { reachedEnd = false; break; }
-        if (result.examined >= source.maxExaminedPerRun) { reachedEnd = false; break; }
-        result.examined++;
-        const seen = await first(
-          env,
-          "SELECT * FROM sync_items WHERE source_type=? AND source_id=?",
-          candidate.sourceType,
-          String(candidate.sourceId),
-        );
-        if (seen?.status === "deleted") { result.skipped++; continue; }
-        if (seen && ["imported", "updated", "skipped"].includes(seen.status) && seen.book_id) {
-          const book = await first(env, "SELECT id FROM books WHERE id=?", seen.book_id);
-          if (book) { result.skipped++; continue; }
+      const prefilterRecords = [];
+      for (const { candidate, seen: seenRow } of ordered) {
+        if (seenRow?.status === "deleted" || seenRow?.existing_book_id) { result.skipped++; continue; }
+        if (result.imported + result.updated >= source.limitPerRun || importedThisRun >= maxBooksPerRun
+            || result.examined >= source.maxExaminedPerRun
+            || result.downloadAttempts >= SYNC_DOWNLOAD_ATTEMPTS_PER_SOURCE
+            || downloadAttemptsThisRun >= SYNC_DOWNLOAD_ATTEMPTS_PER_RUN) {
+          reachedEnd = false;
+          break;
         }
+        result.examined++;
+        if (candidateClearlyOutsideCategories(candidate)) {
+          result.skipped++;
+          prefilterRecords.push(syncItemStatement(env, candidate, "skipped", null, "不属于都市、重生、官场、言情、黑道五类，已跳过"));
+          continue;
+        }
+        result.downloadAttempts++;
+        downloadAttemptsThisRun++;
         try {
           const bookData = await downloadCandidate(candidate, source, fetchImpl);
-          const imported = await importBook(env, bookData, { fetchImpl });
+          // Remote covers cost another external subrequest; generated covers
+          // are used instead. Embedded EPUB covers are still retained.
+          const imported = await importBook(env, bookData, { fetchImpl, skipCoverFetch: true });
           if (imported.status === "skipped") result.skipped++;
           else {
             result[imported.status]++;
             importedThisRun++;
           }
-          result.books.push({ id: imported.bookId, title: candidate.title, status: imported.status, reason: imported.reason || "" });
+          result.books.push({ id: imported.bookId, title: imported.title || candidate.title, status: imported.status, reason: imported.reason || "" });
           await recordSyncItem(env, candidate, imported.status, imported.bookId, imported.reason || "", imported.contentHash);
         } catch (error) {
+          if (error instanceof SyncBudgetError) throw error;
           if (error instanceof SkipBookError) {
             result.skipped++;
             await recordSyncItem(env, candidate, "skipped", null, error.message);
@@ -263,6 +461,7 @@ export async function syncSources(env, options = {}) {
           }
         }
       }
+      if (prefilterRecords.length) await env.DB.batch(prefilterRecords).catch(() => {});
       const cursor = reachedEnd ? nextCursor : (state?.cursor || "1");
       const now = new Date().toISOString();
       await run(env, `INSERT INTO sync_state
@@ -275,21 +474,43 @@ export async function syncSources(env, options = {}) {
           skipped_count=sync_state.skipped_count + excluded.skipped_count,
           updated_at=excluded.updated_at`,
       key, cursor, now, result.errors ? "partial" : "ok",
-      `examined=${result.examined} imported=${result.imported} updated=${result.updated} skipped=${result.skipped} errors=${result.errors}`,
+      `examined=${result.examined} attempts=${result.downloadAttempts} imported=${result.imported} updated=${result.updated} skipped=${result.skipped} errors=${result.errors}`,
       result.imported + result.updated, result.skipped, now);
+      sourceCompleted = true;
     } catch (error) {
-      result.errors++;
-      result.message = String(error?.message || error);
-      const now = new Date().toISOString();
-      await run(env, `INSERT INTO sync_state
-        (source_key,cursor,last_run_at,last_status,last_message,imported_count,skipped_count,updated_at)
-        VALUES (?,?,?,?,?,0,0,?)
-        ON CONFLICT(source_key) DO UPDATE SET
-          last_run_at=excluded.last_run_at, last_status=excluded.last_status,
-          last_message=excluded.last_message, updated_at=excluded.updated_at`,
-      key, state?.cursor || "1", now, "error", result.message.slice(0, 500), now).catch(() => {});
+      if (error instanceof SyncBudgetError) {
+        result.deferred = true;
+        result.message = error.message;
+        summary.rotation.deferredSources.push(source.name);
+      } else {
+        result.errors++;
+        result.message = String(error?.message || error);
+        const now = new Date().toISOString();
+        await run(env, `INSERT INTO sync_state
+          (source_key,cursor,last_run_at,last_status,last_message,imported_count,skipped_count,updated_at)
+          VALUES (?,?,?,?,?,0,0,?)
+          ON CONFLICT(source_key) DO UPDATE SET
+            last_run_at=excluded.last_run_at, last_status=excluded.last_status,
+            last_message=excluded.last_message, updated_at=excluded.updated_at`,
+        key, state?.cursor || "1", now, "error", result.message.slice(0, 500), now).catch(() => {});
+        // A failing source still counts as visited, otherwise one broken
+        // source would block rotation forever.
+        sourceCompleted = true;
+      }
     }
+    if (sourceCompleted) completedSources++;
+    else break;
   }
+
+  const nextIndex = totalSources ? (startIndex + completedSources) % totalSources : 0;
+  const wrapped = totalSources > 0 && completedSources > 0 && startIndex + completedSources >= totalSources;
+  const cycle = rotation.cycle + (wrapped ? 1 : 0);
+  if (totalSources) await writeRotation(env, nextIndex, cycle);
+  summary.fetchCalls = fetchCalls;
+  summary.estimatedSubrequests = fetchCalls * SYNC_ESTIMATED_SUBREQUESTS_PER_FETCH;
+  summary.rotation.nextIndex = nextIndex;
+  summary.rotation.cycle = cycle;
+  summary.rotation.completedSources = completedSources;
   summary.finishedAt = new Date().toISOString();
   return summary;
 }

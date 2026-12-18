@@ -129,7 +129,17 @@ export async function handleManualSync(request, env, json) {
       skipped: acc.skipped + Number(source.skipped || 0),
       errors: acc.errors + Number(source.errors || 0),
     }), { imported: 0, updated: 0, skipped: 0, errors: 0 });
-    return json({ ok: true, message: "更新完成", ...totals, sources: sources.length }, 200, "no-store");
+    return json({
+      ok: true,
+      message: "更新完成",
+      ...totals,
+      sources: sources.length,
+      sourceNames: sources.map((source) => source.name),
+      totalSources: result.summary.totalSources,
+      nextSourceIndex: result.summary.rotation?.nextIndex,
+      cycle: result.summary.rotation?.cycle,
+      fetchCalls: result.summary.fetchCalls,
+    }, 200, "no-store");
   } catch (error) {
     console.error("manual sync failed", error);
     return json({ error: "更新失败，请稍后再试" }, 500, "no-store");

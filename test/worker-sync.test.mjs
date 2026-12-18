@@ -246,3 +246,137 @@ test("手动更新按钮与密码保护同步接口", async (t) => {
   assert.equal(cooldown.status, 409);
   assert.ok((await cooldown.json()).retryAfterSeconds > 0);
 });
+
+test("14 个书源分批轮转且 fetch 不超过子请求预算", async (t) => {
+  const env = tempEnv(t);
+  const epub = makeEpub();
+  let fetchCalls = 0;
+  const fetchImpl = async (url) => {
+    fetchCalls++;
+    assert.ok(fetchCalls <= 18, `fetch budget exceeded: ${fetchCalls}`);
+    const href = String(url);
+    const feed = href.match(/feed-(\d+)\.xml/);
+    if (feed) {
+      const n = feed[1];
+      return new Response(`<feed><entry><id>https://example.com/book-${n}</id>
+        <title>轮转测试书 ${n}</title><author><name>作者 ${n}</name></author>
+        <summary>都市故事</summary><category>Urban fiction</category>
+        <link rel="enclosure" type="application/epub+zip" href="https://example.com/book-${n}.epub"/>
+        </entry></feed>`, { headers: { "content-type": "application/atom+xml" } });
+    }
+    if (/book-\d+\.epub/.test(href)) {
+      return new Response(epub, { headers: { "content-type": "application/epub+zip" } });
+    }
+    throw new Error(`unexpected fetch ${href}`);
+  };
+  const sources = Array.from({ length: 14 }, (_, i) => ({
+    type: "standard-ebooks",
+    name: `书源 ${i}`,
+    feedUrl: `https://example.com/feed-${i}.xml`,
+    limitPerRun: 1,
+    category: "都市",
+  }));
+
+  const visited = [];
+  for (let run = 0; run < 5; run++) {
+    fetchCalls = 0;
+    const summary = await syncSources(env, { sources, fetchImpl });
+    assert.equal(summary.totalSources, 14);
+    assert.equal(summary.sourcesPerRun, 3);
+    assert.ok(summary.sources.length <= 3);
+    assert.ok(summary.fetchCalls <= 18);
+    assert.ok(summary.estimatedSubrequests <= 36);
+    assert.equal(summary.fetchCalls, fetchCalls);
+    visited.push(...summary.sources.map((source) => source.name));
+    if (run === 0) {
+      assert.deepEqual(summary.sources.map((source) => source.name), ["书源 0", "书源 1", "书源 2"]);
+      assert.equal(summary.rotation.nextIndex, 3);
+    }
+    if (run === 4) {
+      assert.deepEqual(summary.sources.map((source) => source.name), ["书源 12", "书源 13", "书源 0"]);
+      assert.equal(summary.rotation.nextIndex, 1);
+      assert.equal(summary.rotation.cycle, 2);
+    }
+  }
+  assert.deepEqual(visited.slice(0, 14), sources.map((source) => source.name));
+  const rotation = (await env.DB.prepare("SELECT * FROM sync_rotation WHERE id=1").all()).results[0];
+  assert.equal(rotation.next_index, 1);
+  assert.equal(rotation.cycle, 2);
+});
+
+test("候选失败也受每源下载尝试上限保护", async (t) => {
+  const env = tempEnv(t);
+  let fetchCalls = 0;
+  const fetchImpl = async (url) => {
+    fetchCalls++;
+    const href = String(url);
+    if (href.includes("feed.xml")) {
+      const entries = Array.from({ length: 10 }, (_, i) => `<entry>
+        <id>https://example.com/bad-${i}</id><title>坏书 ${i}</title>
+        <author><name>作者 ${i}</name></author><category>Urban fiction</category>
+        <link rel="enclosure" type="application/epub+zip" href="https://example.com/bad-${i}.epub"/>
+      </entry>`).join("");
+      return new Response(`<feed>${entries}</feed>`);
+    }
+    return new Response("not an epub", { headers: { "content-type": "application/epub+zip" } });
+  };
+  const sources = Array.from({ length: 3 }, (_, i) => ({
+    type: "standard-ebooks",
+    name: `坏源 ${i}`,
+    feedUrl: `https://example.com/${i}/feed.xml`,
+    category: "都市",
+  }));
+  const summary = await syncSources(env, { sources, fetchImpl });
+  assert.deepEqual(summary.sources.map((source) => source.downloadAttempts), [2, 2, 2]);
+  assert.ok(summary.sources.every((source) => source.errors + source.skipped === 2));
+  assert.equal(summary.fetchCalls, 9); // 每源 1 次列表 + 最多 2 次下载
+  assert.equal(fetchCalls, 9);
+});
+
+test("繁体书导入统一转简体，存量繁体书同步时迁移", async (t) => {
+  const env = tempEnv(t);
+  const imported = await importBook(env, {
+    title: "官場現形記",
+    author: "李寶嘉",
+    category: "官场",
+    intro: "寫官場鑽營與吏治腐敗，頭髮乾淨，麵條裡面。",
+    sourceType: "wikisource",
+    sourceId: "zh:官場現形記",
+    sourceName: "中文維基文庫",
+    license: "公共領域",
+    chapters: [{ title: "第一回 楔子，發展經濟", content: "皇后後面，隻身一人來到臺灣，發展經濟，頭髮乾淨。".repeat(10) }],
+  });
+  assert.equal(imported.title, "官场现形记");
+  const detail = await (await worker.fetch(new Request(`https://novel.test/api/books/${imported.bookId}`), env, {})).json();
+  assert.equal(detail.book.author, "李宝嘉");
+  assert.match(detail.book.intro, /写官场钻营与吏治腐败，头发干净，面条里面/);
+  assert.doesNotMatch(JSON.stringify(detail.book), /官場|現形|寶嘉|鑽營|腐敗|頭髮|乾淨|麵條|裡面|維基|領域/);
+  const chapter = await (await worker.fetch(
+    new Request(`https://novel.test/api/books/${imported.bookId}/chapters/0`), env, { waitUntil() {} },
+  )).json();
+  assert.match(chapter.chapter.title, /发展经济/);
+  assert.match(chapter.chapter.content, /皇后后面，只身一人来到台湾，发展经济，头发干净/);
+  assert.doesNotMatch(chapter.chapter.content, /後面|隻身|臺灣|發展|經濟|頭髮|乾淨/);
+
+  // 模拟线上旧版已导入的繁体书：simplified_at 为空，下一次同步先迁移。
+  const legacy = await importBook(env, {
+    title: "海上花列傳",
+    author: "韓邦慶",
+    category: "都市",
+    intro: "寫晚清上海都市人情。",
+    sourceType: "wikisource",
+    sourceId: "zh:海上花列傳",
+    chapters: [{ title: "第一回", content: "上海租界裡面，頭髮乾淨。".repeat(10) }],
+  }, { convertSimplified: false });
+  const summary = await syncSources(env, { sources: [], fetchImpl: async () => { throw new Error("不应 fetch"); } });
+  assert.equal(summary.existingConversion.status, "converted");
+  assert.equal(summary.existingConversion.title, "海上花列传");
+  const legacyDetail = await (await worker.fetch(new Request(`https://novel.test/api/books/${legacy.bookId}`), env, {})).json();
+  assert.equal(legacyDetail.book.title, "海上花列传");
+  assert.equal(legacyDetail.book.author, "韩邦庆");
+  const legacyChapter = await (await worker.fetch(
+    new Request(`https://novel.test/api/books/${legacy.bookId}/chapters/0`), env, { waitUntil() {} },
+  )).json();
+  assert.match(legacyChapter.chapter.content, /里面，头发干净/);
+  assert.doesNotMatch(legacyChapter.chapter.content, /裡面|頭髮|乾淨/);
+});

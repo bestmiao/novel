@@ -9,7 +9,7 @@ Cloudflare Workers + D1 小说阅读站（D1-only）。**只有读者端，没�
 - 本地书架与阅读进度保存在浏览器 `localStorage`
 - 本地脚本导入 TXT/EPUB，自动识别章节
 - 元数据、章节索引、gzip 章节包和封面全部存 D1；正文/封面拆成 32KiB BLOB 分块
-- 公开书源每天由 Worker Cron 自动同步、去重、压缩存储
+- 公开书源每天由 Worker Cron 自动同步、去重、压缩存储；中文书名/作者/简介/章节名/正文统一繁转简，转换后仍明显繁体的中文书跳过
 - 只接中文维基文库、Project Gutenberg、Standard Ebooks、Internet Archive、Unglue.it、Open Library 公共领域/开放获取全文，以及配置的公开/授权 OPDS/RSS；不抓盗版小说站
 - 内置演示数据均为原创短篇
 
@@ -150,7 +150,7 @@ npm run books -- delete <小说ID> --remote
 npx wrangler secret put MANUAL_SYNC_PASSWORD
 ```
 
-每个来源默认每次最多导入 1 本、最多检查 20 个候选；整次 Cron 最多导入 6 本。D1 内容达到 450MB 后自动停止同步，避免撑爆免费版 500MB 单库上限。同步会按以下规则去重：
+中文书源排在轮转前面优先同步；英文公共领域书源保留补充五类分类，不含繁体中文。为适应 Workers Free 每 invocation 50 个外部子请求（重定向也计数），14 个默认书源不会一次全跑：每次手动/凌晨同步按 D1 中保存的轮转位置顺序跑 3 个书源、最多导入 3 本，约 5 次轮完一圈；只靠每天凌晨自动同步约 5 天一圈，手动更新可提前推进。整批最多发起 18 次外部 fetch（按每次含一次重定向估算约 36 个子请求，留有余量），每源最多检查 8 个未处理候选、最多尝试下载 2 本；已导入/已删除/分类不符的候选批量预检，不再逐本重复请求。同步时不额外下载远程封面（EPUB 内嵌封面仍保留），无封面时生成文字封面。预算不足时未跑完的书源会留到下次优先继续。D1 内容达到 450MB 后自动停止同步，避免撑爆免费版 500MB 单库上限。同步会按以下规则去重：
 
 1. 来源类型 + 来源 ID
 2. 书名 + 作者
@@ -226,4 +226,4 @@ npm run check
 npx wrangler deploy --dry-run
 ```
 
-测试覆盖 TXT/EPUB 解析、章节识别、gzip 存储、Worker 只读 API、无后台路由、维基文库/Gutenberg/Standard Ebooks/Internet Archive/Unglue.it/Open Library 同步与去重，北京时间凌晨 01:00 的 Cron 配置，以及手动更新密码校验、冷却与防重复同步。
+测试覆盖 TXT/EPUB 解析、章节识别、gzip 存储、Worker 只读 API、无后台路由、维基文库/Gutenberg/Standard Ebooks/Internet Archive/Unglue.it/Open Library 同步与去重，北京时间凌晨 01:00 的 Cron 配置、手动更新密码校验/冷却/防重复同步，以及 14 书源分批轮转、子请求预算模拟和繁转简。
