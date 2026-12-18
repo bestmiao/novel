@@ -90,7 +90,8 @@ export async function importBook(env, inputInput, options = {}) {
   const author = String(input.author || "").trim();
   const sourceType = String(input.sourceType || "local");
   const sourceId = input.sourceId ? String(input.sourceId) : null;
-  const contentHash = await sha256Hex(chapters.map((c) => `${c.title}\n${c.content}`).join("\n\u0000\n"));
+  const imageFingerprint = chapters.map((c) => c.image?.data ? `${c.image.type || ""}:${c.image.data.length}:${String(c.image.data).slice(0, 64)}` : "").join("|");
+  const contentHash = await sha256Hex(`${chapters.map((c) => `${c.title}\n${c.content}`).join("\n\u0000\n")}\n${imageFingerprint}`);
 
   const existing = await findExistingBook(env, input);
   const shelfProtected = Number(existing?.shelf_protect_count || 0) > 0;
@@ -110,7 +111,7 @@ export async function importBook(env, inputInput, options = {}) {
   const version = contentHash.slice(0, 12);
   const packs = packChapters(chapters, bookId, version);
   const oldObjects = existing
-    ? await all(env, "SELECT DISTINCT pack_key AS key FROM chapters WHERE book_id=?", bookId)
+    ? await all(env, "SELECT DISTINCT pack_key AS key FROM chapters WHERE book_id=? UNION SELECT image_key AS key FROM chapters WHERE book_id=? AND image_key IS NOT NULL", bookId, bookId).catch(async () => all(env, "SELECT DISTINCT pack_key AS key FROM chapters WHERE book_id=?", bookId))
     : [];
   if (existing?.cover_key) oldObjects.push({ key: existing.cover_key });
 
@@ -159,6 +160,21 @@ export async function importBook(env, inputInput, options = {}) {
       contentType: coverType,
       data: coverData,
     });
+  }
+
+  const chapterImages = new Map();
+  for (let idx = 0; idx < chapters.length; idx++) {
+    const image = chapters[idx].image;
+    let data = image?.data || null;
+    if (typeof data === "string") {
+      try { data = Uint8Array.from(atob(data), (ch) => ch.charCodeAt(0)); } catch { data = null; }
+    }
+    if (data?.length && data.length <= MAX_COVER_BYTES) {
+      const type = image.type || "image/jpeg";
+      const key = `books/${bookId}/chapter-${idx + 1}-${version}.${extForType(type, image.name || "")}`;
+      await putContentObject(env, { key, bookId, kind: "cover", contentType: type, data });
+      chapterImages.set(idx, { key, type });
+    }
   }
 
   const now = new Date().toISOString();
@@ -222,15 +238,15 @@ export async function importBook(env, inputInput, options = {}) {
   for (const pack of packs) {
     for (const chapter of pack.chapters) {
       statements.push(env.DB.prepare(
-        "INSERT INTO chapters (book_id,idx,title,word_count,pack_key,pack_index) VALUES (?,?,?,?,?,?)",
-      ).bind(bookId, chapter.idx, chapter.title, chapter.wordCount, chapter.packKey, chapter.packIndex));
+        "INSERT INTO chapters (book_id,idx,title,word_count,pack_key,pack_index,image_key,image_type) VALUES (?,?,?,?,?,?,?,?)",
+      ).bind(bookId, chapter.idx, chapter.title, chapter.wordCount, chapter.packKey, chapter.packIndex, chapterImages.get(chapter.idx)?.key || null, chapterImages.get(chapter.idx)?.type || null));
     }
   }
   for (let i = 0; i < statements.length; i += 100) {
     await env.DB.batch(statements.slice(i, i + 100));
   }
 
-  const keep = new Set([...packs.map((pack) => pack.key), coverKey].filter(Boolean));
+  const keep = new Set([...packs.map((pack) => pack.key), coverKey, ...[...chapterImages.values()].map((item) => item.key)].filter(Boolean));
   const stale = oldObjects.map((row) => row.key).filter((key) => key && !keep.has(key));
   if (stale.length) {
     try { await deleteContentObjects(env, stale); } catch { /* 孤儿分块不影响阅读 */ }

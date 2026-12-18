@@ -139,7 +139,7 @@ async function handleChapter(env, ctx, bookId, indexValue) {
   }
   return json({
     book: mapBook(bookRow),
-    chapter: { idx, title: chapterRow.title, wordCount: chapterRow.word_count, content: packed.content },
+    chapter: { idx, title: chapterRow.title, wordCount: chapterRow.word_count, content: packed.content, imageUrl: chapterRow.image_key ? `/chapter-image/${encodeURIComponent(bookId)}/${idx}` : null },
     prev: prev || null,
     next: next || null,
   }, 200, "public, max-age=3600");
@@ -153,7 +153,7 @@ export default {
       return handleSiteLogin(request, env, json);
     }
     if (!(await isSiteAuthenticated(request, env))) {
-      if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/cover/")) {
+      if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/cover/") || url.pathname.startsWith("/chapter-image/")) {
         return json({ error: "请先输入访问密码" }, 401, "no-store");
       }
       return new Response(renderLoginPage(env.SITE_NAME || "我的书架", Boolean(sitePassword(env))), {
@@ -226,6 +226,16 @@ export default {
       match = url.pathname.match(/^\/api\/books\/([^/]+)\/chapters\/(\d+)$/);
       if (match) return handleChapter(env, ctx, decodeURIComponent(match[1]), match[2]);
 
+      match = url.pathname.match(/^\/chapter-image\/([^/]+)\/(\d+)$/);
+      if (match) {
+        const bookId = decodeURIComponent(match[1]);
+        const idx = Number(match[2]);
+        const row = await first(env, "SELECT chapters.image_key, chapters.image_type FROM chapters JOIN books ON books.id=chapters.book_id WHERE chapters.book_id=? AND chapters.idx=? AND ((books.published=1 AND books.category IN ('都市','重生','官场','言情','黑道')) OR EXISTS (SELECT 1 FROM book_shelf_protection WHERE book_shelf_protection.book_id=books.id AND book_shelf_protection.protect_count>0))", bookId, idx).catch(() => null);
+        if (!row?.image_key) return json({ error: "配图不存在" }, 404, "no-store");
+        const object = await readContentObject(env, row.image_key);
+        if (!object) return json({ error: "配图不存在" }, 404, "no-store");
+        return new Response(object.body, { headers: { "content-type": row.image_type || object.content_type || "image/jpeg", "cache-control": "public, max-age=604800, immutable", ...SECURITY_HEADERS } });
+      }
       match = url.pathname.match(/^\/cover\/([^/]+)$/);
       if (match) {
         const row = await first(env, "SELECT books.*, COALESCE((SELECT protect_count FROM book_shelf_protection WHERE book_id=books.id),0) AS shelf_protect_count FROM books WHERE books.id=? AND ((published=1 AND category IN ('都市','重生','官场','言情','黑道')) OR EXISTS (SELECT 1 FROM book_shelf_protection WHERE book_shelf_protection.book_id=books.id AND book_shelf_protection.protect_count>0))", decodeURIComponent(match[1]));

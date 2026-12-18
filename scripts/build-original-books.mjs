@@ -20,6 +20,15 @@ for (const file of files) {
   if (book.chapters.length < 20) throw new Error(`${file} 只有 ${book.chapters.length} 章，至少需要 20 章`);
   const assessment = assessModernVernacular(book);
   if (!assessment.ok) throw new Error(`${file} 不是现代白话简体：${assessment.reason} ${JSON.stringify(assessment.metrics)}`);
+  const imageDir = join(dir, "images");
+  const chaptersWithImages = book.chapters.map((chapter, index) => {
+    const stem = file.replace(/\.txt$/, "");
+    const imageName = `${stem}-${String(index + 1).padStart(2, "0")}.jpg`;
+    const imagePath = join(imageDir, imageName);
+    if (!existsSync(imagePath)) return chapter;
+    const data = readFileSync(imagePath);
+    return { ...chapter, image: { type: "image/jpeg", name: imageName, data: data.toString("base64") } };
+  });
   books.push({
     title: book.title,
     author: book.author,
@@ -32,7 +41,7 @@ for (const file of files) {
     license: "原创",
     qualitySource: "原创",
     qualityLabel: "原创小说",
-    chapters: book.chapters,
+    chapters: chaptersWithImages,
   });
 }
 
