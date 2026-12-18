@@ -4,6 +4,7 @@ import { deleteContentObjects, MAX_COVER_BYTES, putContentObject, readContentObj
 import { convertBookToSimplified } from "./simplified.js";
 import { assessQuality, normalizeQuality, qualityLabel } from "./quality.js";
 import { resolveCategory } from "./categories.js";
+import { isShelfProtected } from "./shelf-protection.js";
 
 const COLORS = ["#0f766e", "#7c3f21", "#274c77", "#9a3412", "#365314", "#6d28d9", "#9f1239", "#155e75"];
 
@@ -44,10 +45,32 @@ async function run(env, sql, ...params) {
   return env.DB.prepare(sql).bind(...params).run();
 }
 
+async function findExistingBook(env, input) {
+  const title = String(input.title || "未命名").trim();
+  const author = String(input.author || "").trim();
+  const sourceType = String(input.sourceType || "local");
+  const sourceId = input.sourceId ? String(input.sourceId) : null;
+  const existingRows = await all(env, `SELECT books.*,
+      COALESCE((SELECT protect_count FROM book_shelf_protection WHERE book_id=books.id),0) AS shelf_protect_count
+    FROM books
+    WHERE (source_id IS NOT NULL AND source_type=? AND source_id=?)
+       OR id=?
+       OR (lower(title)=lower(?) AND lower(author)=lower(?))
+    LIMIT 10`, sourceType, sourceId || "", input.id || "", title, author);
+  return existingRows.find((row) => sourceId && row.source_type === sourceType && row.source_id === sourceId)
+    || existingRows.find((row) => input.id && row.id === input.id)
+    || existingRows[0]
+    || null;
+}
+
 export async function importBook(env, inputInput, options = {}) {
   if (!env.DB) throw new Error("缺少 DB 绑定");
   const input = options.convertSimplified === false ? inputInput : convertBookToSimplified(inputInput);
   if (input.simplifiedAssessment?.clearlyTraditional) {
+    const protectedExisting = await findExistingBook(env, input).catch(() => null);
+    if (protectedExisting && await isShelfProtected(env, protectedExisting.id)) {
+      return { status: "skipped", reason: "shelf-protected-traditional", bookId: protectedExisting.id };
+    }
     throw new SkipBookError("繁体转换后仍明显残留繁体，已跳过");
   }
   const chapters = (input.chapters || []).filter((chapter) => chapter?.content?.trim());
@@ -58,21 +81,17 @@ export async function importBook(env, inputInput, options = {}) {
   const sourceId = input.sourceId ? String(input.sourceId) : null;
   const contentHash = await sha256Hex(chapters.map((c) => `${c.title}\n${c.content}`).join("\n\u0000\n"));
 
-  const existingRows = await all(env, `SELECT * FROM books
-    WHERE (source_id IS NOT NULL AND source_type=? AND source_id=?)
-       OR id=?
-       OR (lower(title)=lower(?) AND lower(author)=lower(?))
-    LIMIT 10`, sourceType, sourceId || "", input.id || "", title, author);
-  let existing = existingRows.find((row) => sourceId && row.source_type === sourceType && row.source_id === sourceId)
-    || existingRows.find((row) => input.id && row.id === input.id)
-    || existingRows[0]
-    || null;
+  const existing = await findExistingBook(env, input);
+  const shelfProtected = Number(existing?.shelf_protect_count || 0) > 0;
   if (existing && sourceId && existing.source_id && existing.source_id !== sourceId
       && !(existing.source_type === sourceType && existing.source_id === sourceId)
       && existing.id !== input.id) {
     return { status: "skipped", reason: "duplicate-title-author", bookId: existing.id, contentHash };
   }
   if (existing?.content_hash === contentHash && !options.force) {
+    if (shelfProtected && existing.published === 0) {
+      await run(env, "UPDATE books SET published=1 WHERE id=?", existing.id).catch(() => {});
+    }
     return { status: "skipped", reason: "unchanged", bookId: existing.id, contentHash };
   }
 
@@ -133,22 +152,25 @@ export async function importBook(env, inputInput, options = {}) {
 
   const now = new Date().toISOString();
   const wordCount = chapters.reduce((sum, chapter) => sum + countWords(chapter.content), 0);
-  const published = input.published === false ? 0 : 1;
-  const category = resolveCategory(input);
-  if (category === "其他") throw new SkipBookError("分类只能是都市、重生、官场、言情、黑道");
+  const published = shelfProtected ? 1 : (input.published === false ? 0 : 1);
+  let category = resolveCategory(input);
+  if (category === "其他") {
+    if (!shelfProtected) throw new SkipBookError("分类只能是都市、重生、官场、言情、黑道");
+    category = existing.category;
+  }
   const audience = "male";
   const statements = [
     env.DB.prepare(`INSERT INTO books (
       id,title,author,category,audience,intro,status,cover_key,cover_type,color,word_count,chapter_count,views,published,
-      source_type,source_id,source_name,source_url,license,content_hash,created_at,updated_at,simplified_at,rating,rating_count,popularity,quality_source,quality_label
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      source_type,source_id,source_name,source_url,license,content_hash,created_at,updated_at,simplified_at,simplified_failed_at,rating,rating_count,popularity,quality_source,quality_label
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET
       title=excluded.title, author=excluded.author, category=excluded.category, audience=excluded.audience, intro=excluded.intro,
       status=excluded.status, cover_key=excluded.cover_key, cover_type=excluded.cover_type, color=excluded.color,
       word_count=excluded.word_count, chapter_count=excluded.chapter_count, published=excluded.published,
       source_type=excluded.source_type, source_id=excluded.source_id, source_name=excluded.source_name,
       source_url=excluded.source_url, license=excluded.license, content_hash=excluded.content_hash,
-      updated_at=excluded.updated_at, simplified_at=excluded.simplified_at,
+      updated_at=excluded.updated_at, simplified_at=excluded.simplified_at, simplified_failed_at=excluded.simplified_failed_at,
       rating=excluded.rating, rating_count=excluded.rating_count, popularity=excluded.popularity,
       quality_source=excluded.quality_source, quality_label=excluded.quality_label`).bind(
       bookId,
@@ -174,6 +196,7 @@ export async function importBook(env, inputInput, options = {}) {
       existing?.created_at || now,
       now,
       options.convertSimplified === false ? null : now,
+      null,
       normalizeQuality(input).rating,
       normalizeQuality(input).ratingCount,
       normalizeQuality(input).popularity,
@@ -239,7 +262,8 @@ async function seenCandidates(env, candidates) {
   for (let i = 0; i < candidates.length; i += 40) {
     const chunk = candidates.slice(i, i + 40);
     const ids = [...new Set(chunk.map((candidate) => String(candidate.sourceId)))];
-    const rows = await all(env, `SELECT sync_items.*, books.id AS existing_book_id
+    const rows = await all(env, `SELECT sync_items.*, books.id AS existing_book_id,
+        COALESCE((SELECT protect_count FROM book_shelf_protection WHERE book_id=books.id),0) AS shelf_protect_count
       FROM sync_items LEFT JOIN books ON books.id=sync_items.book_id
       WHERE sync_items.source_type IN (${types.map(() => "?").join(",")})
         AND sync_items.source_id IN (${ids.map(() => "?").join(",")})`, ...types, ...ids);
@@ -275,8 +299,11 @@ async function writeRotation(env, nextIndex, cycle) {
 
 
 async function convertOneExistingBook(env) {
-  const book = await first(env, `SELECT * FROM books
-    WHERE simplified_at IS NULL ORDER BY created_at ASC LIMIT 1`).catch(() => null);
+  const book = await first(env, `SELECT books.*,
+      COALESCE((SELECT protect_count FROM book_shelf_protection WHERE book_id=books.id),0) AS shelf_protect_count
+    FROM books
+    WHERE simplified_at IS NULL AND simplified_failed_at IS NULL
+    ORDER BY created_at ASC LIMIT 1`).catch(() => null);
   if (!book) return null;
   try {
     const chapterRows = await all(env, `SELECT idx,title,pack_key,pack_index
@@ -314,9 +341,19 @@ async function convertOneExistingBook(env) {
       curatedClassic: book.source_type === "wikisource",
       chapters,
     }, { force: true, skipCoverFetch: true });
+    if (imported.status === "skipped" && imported.reason === "shelf-protected-traditional") {
+      await run(env, "UPDATE books SET published=1, simplified_failed_at=? WHERE id=?",
+        new Date().toISOString(), book.id).catch(() => {});
+      return { status: "protected-kept", bookId: book.id, title: book.title, reason: imported.reason };
+    }
     return { status: "converted", bookId: book.id, title: imported.title };
   } catch (error) {
     if (error instanceof SkipBookError) {
+      if (Number(book.shelf_protect_count || 0) > 0) {
+        await run(env, "UPDATE books SET published=1, simplified_failed_at=? WHERE id=?",
+          new Date().toISOString(), book.id).catch(() => {});
+        return { status: "protected-kept", bookId: book.id, title: book.title, reason: error.message };
+      }
       const objects = await all(env, `SELECT object_key AS key FROM content_objects WHERE book_id=?`, book.id)
         .catch(() => []);
       await env.DB.batch([
@@ -445,14 +482,15 @@ export async function syncSources(env, options = {}) {
           break;
         }
         result.examined++;
-        if (candidateClearlyOutsideCategories(candidate)) {
+        const shelfProtected = Number(seenRow?.shelf_protect_count || 0) > 0;
+        if (!shelfProtected && candidateClearlyOutsideCategories(candidate)) {
           result.skipped++;
           prefilterRecords.push(syncItemStatement(env, candidate, "skipped", null, "不属于都市、重生、官场、言情、黑道五类，已跳过"));
           continue;
         }
         const preQuality = assessQuality(candidate);
         const qualityKnown = candidate.curatedClassic || candidate.rating != null || candidate.popularity != null;
-        if (qualityKnown && !preQuality.ok) {
+        if (!shelfProtected && qualityKnown && !preQuality.ok) {
           result.skipped++;
           prefilterRecords.push(syncItemStatement(env, candidate, "skipped", null, preQuality.reason));
           continue;
@@ -462,7 +500,7 @@ export async function syncSources(env, options = {}) {
         try {
           const bookData = await downloadCandidate(candidate, source, fetchImpl);
           const quality = assessQuality(bookData);
-          if (!quality.ok) throw new SkipBookError(quality.reason);
+          if (!shelfProtected && !quality.ok) throw new SkipBookError(quality.reason);
           // Remote covers cost another external subrequest; generated covers
           // are used instead. Embedded EPUB covers are still retained.
           const imported = await importBook(env, bookData, { fetchImpl, skipCoverFetch: true });

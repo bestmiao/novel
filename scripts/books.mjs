@@ -153,10 +153,20 @@ async function commandList(options) {
   env.DB.close?.();
 }
 
+async function shelfProtectCount(env, id) {
+  const row = await queryFirst(env,
+    "SELECT protect_count FROM book_shelf_protection WHERE book_id=?", id).catch(() => null);
+  return Number(row?.protect_count || 0);
+}
+
 async function commandPublish(positional, options, published) {
   const id = positional[0];
   if (!id) throw new Error("缺少小说 ID");
   const { env, label } = targetEnv(options);
+  if (!published && await shelfProtectCount(env, id) > 0) {
+    env.DB.close?.();
+    throw new Error(`该书已加入书架并受保护，不能下架：${id}（移出书架后再清理）`);
+  }
   await env.DB.prepare("UPDATE books SET published=?, updated_at=? WHERE id=?")
     .bind(published ? 1 : 0, new Date().toISOString(), id).run();
   console.log(`${label}：${id} 已${published ? "发布" : "下架"}`);
@@ -201,10 +211,15 @@ async function commandDelete(positional, options) {
   const { env, label } = targetEnv(options);
   const book = await queryFirst(env, "SELECT * FROM books WHERE id=?", id);
   if (!book) throw new Error(`小说不存在：${id}`);
+  if (await shelfProtectCount(env, id) > 0) {
+    env.DB.close?.();
+    throw new Error(`该书已加入书架并受保护，不能删除：${id}（移出书架后再清理）`);
+  }
   const objects = await queryAll(env, "SELECT object_key AS key FROM content_objects WHERE book_id=?", id);
   const keys = objects.map((row) => row.key);
   const statements = [
     env.DB.prepare("DELETE FROM chapters WHERE book_id=?").bind(id),
+    env.DB.prepare("DELETE FROM book_shelf_protection WHERE book_id=?").bind(id),
     env.DB.prepare("DELETE FROM books WHERE id=?").bind(id),
   ];
   for (const key of keys) {

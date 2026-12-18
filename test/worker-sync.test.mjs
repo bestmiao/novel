@@ -452,3 +452,93 @@ test("高分/高热度门槛与公共领域成人经典", async (t) => {
   assert.ok(DEFAULT_SOURCES[0].works.filter((work) => work.qualityLabel === "公共领域成人经典")
     .every((work) => work.category === "言情"));
 });
+
+test("加入书架的书受保护：低分下架、繁转简失败和更新都不删除，移出后才清理", async (t) => {
+  const env = tempEnv(t);
+  const home = await (await fetchAuthed(env, new Request("https://novel.test/"), env, {})).text();
+  assert.match(home, /\/api\/shelf-protection/);
+  assert.match(home, /reportExistingShelfProtection/);
+  assert.match(home, /更新时不会删除/);
+
+  const legacy = await importBook(env, {
+    title: "乾坤旧书",
+    author: "旧作者",
+    category: "都市",
+    intro: "旧版繁体存量书。",
+    sourceType: "wikisource",
+    sourceId: "zh:乾坤舊書",
+    sourceName: "中文维基文库",
+    chapters: [{ title: "第一章", content: "乾坤".repeat(40) }],
+  }, { convertSimplified: false });
+
+  // 模拟低分过滤已下架；加入书架上报后恢复可读，且只存 ID+计数。
+  await env.DB.prepare("UPDATE books SET published=0, rating=2.0, rating_count=100 WHERE id=?")
+    .bind(legacy.bookId).run();
+  assert.equal((await fetchAuthed(env, new Request(`https://novel.test/api/books/${legacy.bookId}`), env, {})).status, 404);
+
+  const protect = (action) => fetchAuthed(env, new Request("https://novel.test/api/shelf-protection", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action, bookIds: [legacy.bookId] }),
+  }), env, {});
+  const protectedResult = await (await protect("protect")).json();
+  assert.equal(protectedResult.counts[legacy.bookId], 1);
+  const protectionRow = (await env.DB.prepare(
+    "SELECT * FROM book_shelf_protection WHERE book_id=?",
+  ).bind(legacy.bookId).all()).results[0];
+  assert.deepEqual(Object.keys(protectionRow).sort(), ["book_id", "protect_count", "updated_at"]);
+  const detail = await (await fetchAuthed(env, new Request(`https://novel.test/api/books/${legacy.bookId}`), env, {})).json();
+  assert.equal(detail.book.shelfProtected, true);
+
+  // 更新试图下架并改到五类之外：受保护书仍发布、保留原分类和正文。
+  const updated = await importBook(env, {
+    id: legacy.bookId,
+    title: "乾坤旧书",
+    author: "旧作者",
+    category: "玄幻",
+    published: false,
+    sourceType: "wikisource",
+    sourceId: "zh:乾坤舊書",
+    chapters: [{ title: "第一章", content: "这是更新后的简体正文，继续保留在书架里。".repeat(10) }],
+  }, { force: true });
+  assert.equal(updated.status, "updated");
+  let row = (await env.DB.prepare("SELECT published,category,simplified_at FROM books WHERE id=?")
+    .bind(legacy.bookId).all()).results[0];
+  assert.equal(row.published, 1);
+  assert.equal(row.category, "都市");
+
+  // 再模拟繁转简失败的存量状态：同步不得删除，只记录失败并保留。
+  await env.DB.prepare("UPDATE books SET simplified_at=NULL, simplified_failed_at=NULL WHERE id=?")
+    .bind(legacy.bookId).run();
+  // 把正文换回无法可靠转换的存量内容（直接改章节包走 importBook 会被保护逻辑跳过，
+  // 这里用 convertSimplified:false 模拟旧数据已在库中）。
+  await importBook(env, {
+    id: legacy.bookId,
+    title: "乾坤旧书",
+    author: "旧作者",
+    category: "都市",
+    sourceType: "wikisource",
+    sourceId: "zh:乾坤舊書",
+    chapters: [{ title: "第一章", content: "乾坤".repeat(40) }],
+  }, { force: true, convertSimplified: false });
+  const kept = await syncSources(env, { sources: [], fetchImpl: async () => { throw new Error("不应 fetch"); } });
+  assert.equal(kept.existingConversion.status, "protected-kept");
+  row = (await env.DB.prepare("SELECT published,simplified_failed_at FROM books WHERE id=?")
+    .bind(legacy.bookId).all()).results[0];
+  assert.equal(row.published, 1);
+  assert.ok(row.simplified_failed_at);
+  assert.equal((await fetchAuthed(env, new Request(`https://novel.test/api/books/${legacy.bookId}`), env, {})).status, 200);
+
+  // 两个书架计数：移出一个仍保护，清零后才允许同步清理。
+  await protect("protect");
+  await protect("unprotect");
+  const stillKept = await syncSources(env, { sources: [], fetchImpl: async () => { throw new Error("不应 fetch"); } });
+  assert.equal(stillKept.existingConversion, null); // 失败已记录，不重复卡同步
+  assert.equal((await fetchAuthed(env, new Request(`https://novel.test/api/books/${legacy.bookId}`), env, {})).status, 200);
+
+  const unprotected = await (await protect("unprotect")).json();
+  assert.equal(unprotected.counts[legacy.bookId], 0);
+  const cleaned = await syncSources(env, { sources: [], fetchImpl: async () => { throw new Error("不应 fetch"); } });
+  assert.equal(cleaned.existingConversion.status, "deleted");
+  assert.equal((await fetchAuthed(env, new Request(`https://novel.test/api/books/${legacy.bookId}`), env, {})).status, 404);
+});

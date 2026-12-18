@@ -4,6 +4,7 @@ import { handleManualSync, runSyncWithLock } from "./manual-sync.js";
 import { readContentObject } from "./storage.js";
 import { CATEGORIES, normalizeCategory } from "./categories.js";
 import { clearSiteSessionCookie, handleSiteLogin, isSiteAuthenticated, renderLoginPage, sitePassword } from "./auth.js";
+import { handleShelfProtection } from "./shelf-protection.js";
 
 const SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
@@ -40,6 +41,7 @@ function mapBook(row) {
     popularity: row.popularity,
     qualitySource: row.quality_source,
     qualityLabel: row.quality_label,
+    shelfProtected: Number(row.shelf_protect_count || 0) > 0,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -86,7 +88,7 @@ async function handleBooks(env, url) {
   const category = normalizeCategory((url.searchParams.get("category") || "").trim(), "");
   const limit = clampInt(url.searchParams.get("limit"), 1, 60, 24);
   const offset = clampInt(url.searchParams.get("offset"), 0, 100000, 0);
-  const where = ["published=1", `category IN (${CATEGORIES.map(() => "?").join(",")})`];
+  const where = [`((published=1 AND category IN (${CATEGORIES.map(() => "?").join(",")})) OR EXISTS (SELECT 1 FROM book_shelf_protection WHERE book_shelf_protection.book_id=books.id AND book_shelf_protection.protect_count>0))`];
   const params = [...CATEGORIES];
   if (category && category !== "全部") { where.push("category=?"); params.push(category); }
   if (q) {
@@ -96,7 +98,7 @@ async function handleBooks(env, url) {
   }
   const whereSql = where.join(" AND ");
   const [rows, totalRow, categoryRows] = await Promise.all([
-    all(env, `SELECT * FROM books WHERE ${whereSql} ORDER BY COALESCE(rating,0) DESC, COALESCE(popularity,0) DESC, views DESC, updated_at DESC LIMIT ? OFFSET ?`, ...params, limit, offset),
+    all(env, `SELECT books.*, COALESCE((SELECT protect_count FROM book_shelf_protection WHERE book_id=books.id),0) AS shelf_protect_count FROM books WHERE ${whereSql} ORDER BY COALESCE(rating,0) DESC, COALESCE(popularity,0) DESC, views DESC, updated_at DESC LIMIT ? OFFSET ?`, ...params, limit, offset),
     first(env, `SELECT COUNT(*) AS total FROM books WHERE ${whereSql}`, ...params),
     all(env, `SELECT category, COUNT(*) AS count FROM books WHERE published=1 AND category IN (${CATEGORIES.map(() => "?").join(",")}) GROUP BY category`, ...CATEGORIES),
   ]);
@@ -114,7 +116,7 @@ async function handleBooks(env, url) {
 async function handleChapter(env, ctx, bookId, indexValue) {
   const idx = clampInt(indexValue, 0, 1000000, -1);
   if (idx < 0) return json({ error: "章节不存在" }, 404, "no-store");
-  const bookRow = await first(env, "SELECT * FROM books WHERE id=? AND published=1 AND category IN ('都市','重生','官场','言情','黑道')", bookId);
+  const bookRow = await first(env, "SELECT books.*, COALESCE((SELECT protect_count FROM book_shelf_protection WHERE book_id=books.id),0) AS shelf_protect_count FROM books WHERE books.id=? AND ((published=1 AND category IN ('都市','重生','官场','言情','黑道')) OR EXISTS (SELECT 1 FROM book_shelf_protection WHERE book_shelf_protection.book_id=books.id AND book_shelf_protection.protect_count>0))", bookId);
   if (!bookRow) return json({ error: "小说不存在" }, 404, "no-store");
   const chapterRow = await first(env, "SELECT * FROM chapters WHERE book_id=? AND idx=?", bookId, idx);
   if (!chapterRow) return json({ error: "章节不存在" }, 404, "no-store");
@@ -170,6 +172,10 @@ export default {
       response.headers.append("set-cookie", clearSiteSessionCookie());
       return response;
     }
+    if (url.pathname === "/api/shelf-protection") {
+      if (!env.DB) return json({ error: "服务尚未完成 D1 配置" }, 503, "no-store");
+      return handleShelfProtection(request, env, json);
+    }
     if (url.pathname === "/api/manual-sync") {
       if (!env.DB) return json({ error: "手动更新未启用" }, 503, "no-store");
       return handleManualSync(request, env, json);
@@ -191,7 +197,7 @@ export default {
       if (!env.DB) return json({ error: "服务尚未完成 D1 配置" }, 503, "no-store");
 
       if (url.pathname === "/api/health") {
-        const row = await first(env, "SELECT COUNT(*) AS books, COALESCE(SUM(chapter_count),0) AS chapters FROM books WHERE published=1 AND category IN ('都市','重生','官场','言情','黑道')");
+        const row = await first(env, "SELECT COUNT(*) AS books, COALESCE(SUM(chapter_count),0) AS chapters FROM books WHERE ((published=1 AND category IN ('都市','重生','官场','言情','黑道')) OR EXISTS (SELECT 1 FROM book_shelf_protection WHERE book_shelf_protection.book_id=books.id AND book_shelf_protection.protect_count>0))");
         const sync = await all(env, "SELECT source_key,last_run_at,last_status,last_message FROM sync_state ORDER BY source_key");
         const storage = await first(env, "SELECT COUNT(*) AS objects, COALESCE(SUM(byte_length),0) AS bytes, COALESCE(SUM(chunk_count),0) AS chunks FROM content_objects");
         return json({
@@ -206,13 +212,13 @@ export default {
 
       let match = url.pathname.match(/^\/api\/books\/([^/]+)$/);
       if (match) {
-        const row = await first(env, "SELECT * FROM books WHERE id=? AND published=1 AND category IN ('都市','重生','官场','言情','黑道')", decodeURIComponent(match[1]));
+        const row = await first(env, "SELECT books.*, COALESCE((SELECT protect_count FROM book_shelf_protection WHERE book_id=books.id),0) AS shelf_protect_count FROM books WHERE books.id=? AND ((published=1 AND category IN ('都市','重生','官场','言情','黑道')) OR EXISTS (SELECT 1 FROM book_shelf_protection WHERE book_shelf_protection.book_id=books.id AND book_shelf_protection.protect_count>0))", decodeURIComponent(match[1]));
         return row ? json({ book: mapBook(row) }) : json({ error: "小说不存在" }, 404, "no-store");
       }
       match = url.pathname.match(/^\/api\/books\/([^/]+)\/chapters$/);
       if (match) {
         const bookId = decodeURIComponent(match[1]);
-        const book = await first(env, "SELECT id FROM books WHERE id=? AND published=1 AND category IN ('都市','重生','官场','言情','黑道')", bookId);
+        const book = await first(env, "SELECT id FROM books WHERE id=? AND ((published=1 AND category IN ('都市','重生','官场','言情','黑道')) OR EXISTS (SELECT 1 FROM book_shelf_protection WHERE book_shelf_protection.book_id=books.id AND book_shelf_protection.protect_count>0))", bookId);
         if (!book) return json({ error: "小说不存在" }, 404, "no-store");
         const chapters = await all(env, "SELECT idx,title,word_count AS wordCount FROM chapters WHERE book_id=? ORDER BY idx", bookId);
         return json({ chapters }, 200, "public, max-age=3600");
@@ -222,7 +228,7 @@ export default {
 
       match = url.pathname.match(/^\/cover\/([^/]+)$/);
       if (match) {
-        const row = await first(env, "SELECT * FROM books WHERE id=? AND published=1 AND category IN ('都市','重生','官场','言情','黑道')", decodeURIComponent(match[1]));
+        const row = await first(env, "SELECT books.*, COALESCE((SELECT protect_count FROM book_shelf_protection WHERE book_id=books.id),0) AS shelf_protect_count FROM books WHERE books.id=? AND ((published=1 AND category IN ('都市','重生','官场','言情','黑道')) OR EXISTS (SELECT 1 FROM book_shelf_protection WHERE book_shelf_protection.book_id=books.id AND book_shelf_protection.protect_count>0))", decodeURIComponent(match[1]));
         if (!row) return json({ error: "小说不存在" }, 404, "no-store");
         if (row.cover_key) {
           const object = await readContentObject(env, row.cover_key);

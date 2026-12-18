@@ -76,6 +76,10 @@ const store={
   set(key,value){localStorage.setItem('novel:'+key,JSON.stringify(value))}
 };
 let shelf=store.get('shelf',{});
+let shelfProtection=store.get('shelfProtection',{reported:{},pending:{}});
+if(!shelfProtection||typeof shelfProtection!=='object')shelfProtection={reported:{},pending:{}};
+shelfProtection.reported=shelfProtection.reported||{};
+shelfProtection.pending=shelfProtection.pending||{};
 let progress=store.get('progress',{});
 let settings=store.get('settings',{fontSize:20,night:false});
 let homeState={q:'',category:'全部',offset:0,books:[],categories:['全部',...CATEGORIES]};
@@ -140,8 +144,53 @@ function saveProgress(book,chapter,percent){
   progress[book.id]={book:{id:book.id,title:book.title,author:book.author,category:book.category,chapterCount:book.chapterCount},chapterIndex:chapter.idx,chapterTitle:chapter.title,percent:Math.round(percent||0),updatedAt:Date.now()};
   store.set('progress',progress);
 }
+function saveShelfProtection(){store.set('shelfProtection',shelfProtection)}
+let shelfProtectionFlushing=false;
+async function flushShelfProtection(){
+  if(shelfProtectionFlushing)return;
+  shelfProtectionFlushing=true;
+  try{
+    for(const action of ['protect','unprotect']){
+      const ids=Object.keys(shelfProtection.pending).filter(id=>shelfProtection.pending[id]===action);
+      if(!ids.length)continue;
+      const res=await fetch('/api/shelf-protection',{method:'POST',headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify({action,bookIds:ids})});
+      const data=await res.json().catch(()=>({}));
+      if(!res.ok)throw new Error(data.error||'书架保护上报失败');
+      for(const id of data.bookIds||[]){
+        delete shelfProtection.pending[id];
+        if(action==='protect')shelfProtection.reported[id]=1;
+        else delete shelfProtection.reported[id];
+      }
+      // 书已不存在时保留本地书架条目，但不再反复上报不存在的 ID。
+      for(const id of data.missing||[])delete shelfProtection.pending[id];
+      saveShelfProtection();
+    }
+  }catch{/* 下次打开网站或增删书架时自动重试 */}
+  finally{shelfProtectionFlushing=false}
+}
+function queueShelfProtection(id,action){
+  if(action==='protect'){
+    if(shelfProtection.reported[id])delete shelfProtection.pending[id];
+    else shelfProtection.pending[id]='protect';
+  }else{
+    if(shelfProtection.reported[id])shelfProtection.pending[id]='unprotect';
+    else delete shelfProtection.pending[id];
+  }
+  saveShelfProtection();
+  flushShelfProtection();
+}
+function reportExistingShelfProtection(){
+  let changed=false;
+  for(const id of Object.keys(shelf)){
+    if(!shelfProtection.reported[id]&&shelfProtection.pending[id]!=='protect'){
+      shelfProtection.pending[id]='protect';changed=true;
+    }
+  }
+  if(changed)saveShelfProtection();
+  flushShelfProtection();
+}
 function toggleShelf(book){
-  if(shelf[book.id]){delete shelf[book.id];toast('已移出书架')}else{shelf[book.id]={id:book.id,title:book.title,author:book.author,category:book.category,chapterCount:book.chapterCount,addedAt:Date.now()};toast('已加入书架')}
+  if(shelf[book.id]){delete shelf[book.id];queueShelfProtection(book.id,'unprotect');toast('已移出书架')}else{shelf[book.id]={id:book.id,title:book.title,author:book.author,category:book.category,chapterCount:book.chapterCount,addedAt:Date.now()};queueShelfProtection(book.id,'protect');toast('已加入书架，更新时不会删除')}
   store.set('shelf',shelf);
 }
 function bookCard(book){
@@ -186,7 +235,7 @@ function renderShelf(){
     const p=progress[book.id];
     return '<div class="row-card"><a href="#/book/'+encodeURIComponent(book.id)+'">'+cover(book,'small')+'</a><div style="min-width:0"><a href="#/book/'+encodeURIComponent(book.id)+'"><h3>'+esc(book.title)+'</h3></a><div class="meta">'+esc(book.author||'佚名')+' · '+esc(book.category||'')+(p?'<br>读到 '+esc(p.chapterTitle||'')+' · '+esc(p.percent||0)+'%':'')+'</div></div><div class="spacer"></div>'+(p?'<a class="btn ghost" href="#/read/'+encodeURIComponent(book.id)+'/'+p.chapterIndex+'">继续</a>':'')+'<button class="icon-btn" data-remove="'+esc(book.id)+'" title="移出书架">×</button></div>';
   }).join(''):'<div class="empty">书架还是空的，去首页挑一本吧。</div>')+'</div></section></main>';
-  app.querySelectorAll('[data-remove]').forEach(btn=>btn.onclick=()=>{delete shelf[btn.dataset.remove];store.set('shelf',shelf);renderShelf();toast('已移出书架')});
+  app.querySelectorAll('[data-remove]').forEach(btn=>btn.onclick=()=>{const id=btn.dataset.remove;delete shelf[id];store.set('shelf',shelf);queueShelfProtection(id,'unprotect');renderShelf();toast('已移出书架')});
 }
 function renderContinue(){
   setActive('continue');
@@ -295,6 +344,7 @@ async function router(){
   return renderHome(false);
 }
 addEventListener('hashchange',router);
+reportExistingShelfProtection();
 router();
 </script>
 </body>
