@@ -24,9 +24,9 @@ async function seed(env) {
   return importBook(env, {
     title: "长安夜话",
     author: "林青",
-    category: "历史",
+    category: "官场",
     audience: "male",
-    intro: "雨夜长安，旧案重开。",
+    intro: "雨夜长安，官场旧案重开。",
     status: "连载中",
     sourceType: "demo",
     sourceId: "demo-1",
@@ -45,7 +45,8 @@ test("导入正文 gzip 压缩并可通过 Worker API 阅读", async (t) => {
   const imported = await importBook(env, {
     title: "压缩测试",
     author: "测试作者",
-    category: "玄幻",
+    category: "都市",
+    audience: "male",
     chapters: [{ title: "第一章", content: longChapter }],
   });
   assert.ok(imported.compressedBytes < imported.rawBytes / 3);
@@ -54,7 +55,8 @@ test("导入正文 gzip 压缩并可通过 Worker API 阅读", async (t) => {
   const withCover = await importBook(env, {
     title: "封面分块测试",
     author: "测试作者",
-    category: "玄幻",
+    category: "都市",
+    audience: "male",
     cover: { data: coverData, type: "image/jpeg", name: "cover.jpg" },
     chapters: [{ title: "第一章", content: "原创封面测试正文。".repeat(30) }],
   });
@@ -80,7 +82,7 @@ test("导入正文 gzip 压缩并可通过 Worker API 阅读", async (t) => {
   assert.match(html, /青春校园/);
   assert.doesNotMatch(html, /后台管理|管理员登录|上传小说/);
 
-  const list = await (await worker.fetch(new Request("https://novel.test/api/books?q=长安&category=历史"), env, {})).json();
+  const list = await (await worker.fetch(new Request("https://novel.test/api/books?q=长安&category=官场"), env, {})).json();
   assert.equal(list.total, 1);
   assert.equal(list.books[0].sourceName, "原创演示");
 
@@ -98,8 +100,8 @@ test("导入正文 gzip 压缩并可通过 Worker API 阅读", async (t) => {
   assert.ok(femaleList.categories.includes("甜宠"));
   const maleList = await (await worker.fetch(new Request("https://novel.test/api/books?audience=male&category=古代言情"), env, {})).json();
   assert.equal(maleList.total, 0);
-  assert.ok(maleList.categories.includes("玄幻"));
-  assert.ok(maleList.categories.includes("仙侠"));
+  assert.deepEqual(maleList.categories, ["都市", "重生", "官场", "情欲类"]);
+  assert.deepEqual(maleList.categoryGroups.male, ["都市", "重生", "官场", "情欲类"]);
 
   const detail = await (await worker.fetch(new Request(`https://novel.test/api/books/${seeded.bookId}`), env, {})).json();
   assert.equal(detail.book.license, "原创演示文本");

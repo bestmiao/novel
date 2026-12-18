@@ -5,7 +5,7 @@ export const AUDIENCES = [
 ];
 
 export const CATEGORY_GROUPS = {
-  male: ["玄幻", "仙侠", "都市", "科幻", "历史", "军事", "游戏", "悬疑", "灵异", "武侠", "奇幻"],
+  male: ["都市", "重生", "官场", "情欲类"],
   female: ["言情", "古代言情", "现代言情", "青春校园", "职场", "家庭", "穿越", "重生", "甜宠", "虐恋", "都市", "历史", "悬疑", "灵异", "奇幻"],
   general: ["经典", "其他"],
 };
@@ -19,9 +19,8 @@ export const ALL_CATEGORIES = [...new Set([
 const FEMALE_CATEGORIES = new Set([
   "言情", "古代言情", "现代言情", "青春校园", "职场", "家庭", "穿越", "重生", "甜宠", "虐恋",
 ]);
-const MALE_CATEGORIES = new Set([
-  "玄幻", "仙侠", "科幻", "军事", "游戏", "武侠",
-]);
+const MALE_CATEGORIES = new Set(CATEGORY_GROUPS.male);
+const MALE_ONLY_CATEGORIES = new Set(["官场", "情欲类"]);
 
 const CATEGORY_ALIASES = new Map(Object.entries({
   "言情小说": "言情",
@@ -40,23 +39,43 @@ const CATEGORY_ALIASES = new Map(Object.entries({
   "重生小说": "重生",
   "甜文": "甜宠",
   "虐文": "虐恋",
-  "玄幻小说": "玄幻",
-  "仙侠小说": "仙侠",
-  "修仙": "仙侠",
   "都市小说": "都市",
-  "科幻小说": "科幻",
+  "官场小说": "官场",
+  "官场文学": "官场",
+  "仕途": "官场",
+  "仕途小说": "官场",
+  "情欲": "情欲类",
+  "情欲小说": "情欲类",
+  "情色": "情欲类",
+  "情色小说": "情欲类",
+  "艳情": "情欲类",
+  "艳情小说": "情欲类",
+  "成人小说": "情欲类",
   "历史小说": "历史",
-  "军事小说": "军事",
-  "游戏小说": "游戏",
   "悬疑推理": "悬疑",
   "推理": "悬疑",
   "灵异小说": "灵异",
-  "武侠小说": "武侠",
   "奇幻小说": "奇幻",
   "经典文学": "经典",
+  // 已删除的男频分类统一落到“其他”，避免旧书源/旧导入把它们带回来。
+  "玄幻": "其他",
+  "玄幻小说": "其他",
+  "仙侠": "其他",
+  "仙侠小说": "其他",
+  "修仙": "其他",
+  "科幻": "其他",
+  "科幻小说": "其他",
+  "军事": "其他",
+  "军事小说": "其他",
+  "游戏": "其他",
+  "游戏小说": "其他",
+  "武侠": "其他",
+  "武侠小说": "其他",
 }));
 
 const CATEGORY_PATTERNS = [
+  [/情欲类|情欲|情色|艳情|成人小说|erotic fiction|erotica/i, "情欲类"],
+  [/官场|仕途|political fiction|bureaucracy fiction/i, "官场"],
   [/古代言情|古言|historical romance/i, "古代言情"],
   [/现代言情|现言|contemporary romance|modern romance/i, "现代言情"],
   [/青春校园|校园|young adult|school stories|coming of age/i, "青春校园"],
@@ -67,18 +86,13 @@ const CATEGORY_PATTERNS = [
   [/职场|workplace|business fiction|office romance/i, "职场"],
   [/家庭|family saga|domestic fiction/i, "家庭"],
   [/言情|爱情|romance|love stories/i, "言情"],
-  [/仙侠|修仙|xianxia|cultivation/i, "仙侠"],
-  [/玄幻|xuanhuan/i, "玄幻"],
-  [/武侠|wuxia|martial arts/i, "武侠"],
-  [/科幻|science fiction|sci-fi/i, "科幻"],
-  [/军事|战争|military|war fiction/i, "军事"],
-  [/游戏|电竞|game fiction|gaming/i, "游戏"],
   [/灵异|鬼怪|horror|ghost stories|supernatural/i, "灵异"],
   [/悬疑|推理|mystery|detective|crime fiction|thriller/i, "悬疑"],
   [/奇幻|fantasy/i, "奇幻"],
   [/历史|historical fiction/i, "历史"],
   [/都市|urban fiction|city fiction/i, "都市"],
   [/经典|classic literature|classics/i, "经典"],
+  [/玄幻|仙侠|修仙|武侠|科幻|军事|游戏|电竞|xuanhuan|xianxia|wuxia|science fiction|sci-fi|military fiction|war fiction|game fiction|gaming/i, "其他"],
 ];
 
 export function normalizeAudience(value, fallback = "general") {
@@ -104,16 +118,21 @@ export function normalizeCategory(value, fallback = "其他") {
   for (const [pattern, category] of CATEGORY_PATTERNS) {
     if (pattern.test(raw)) return category;
   }
-  return raw.slice(0, 40);
+  return fallback;
 }
 
 export function inferAudience(categoryValue, hint = "") {
   const category = normalizeCategory(categoryValue, "");
-  if (FEMALE_CATEGORIES.has(category)) return "female";
-  if (MALE_CATEGORIES.has(category)) return "male";
   const text = String(hint || "");
+  if (MALE_ONLY_CATEGORIES.has(category)) return "male";
+  if (category === "重生" || category === "都市") {
+    if (/女频|女主|言情|爱情|romance|love stories|甜宠|虐恋/i.test(text)) return "female";
+    if (/男频|男主|官场|仕途|情欲|情色/i.test(text)) return "male";
+    return category === "重生" ? "female" : "general";
+  }
+  if (FEMALE_CATEGORIES.has(category)) return "female";
   if (/言情|爱情|romance|love stories|女主|甜宠|虐恋/i.test(text)) return "female";
-  if (/玄幻|仙侠|修仙|武侠|军事|电竞|xuanhuan|xianxia|wuxia/i.test(text)) return "male";
+  if (/官场|仕途|情欲|情色|erotic fiction|erotica/i.test(text)) return "male";
   return "general";
 }
 
@@ -130,13 +149,29 @@ export function resolveCategoryAndAudience(input = {}) {
   if (!category) category = "其他";
   const inferred = inferAudience(category, hint);
   const requested = normalizeAudience(input.audience, inferred);
-  const audience = requested === "general" ? inferred : requested;
+  let audience = requested === "general" ? inferred : requested;
+
+  // 男频严格只有都市、重生、官场、情欲类。显式标男频但分类不在四类时，
+  // 先看主题里能否映射到四类；不能则归通用/其他，不保留已删除男频分类。
+  if (audience === "male" && !MALE_CATEGORIES.has(category)) {
+    const mapped = normalizeCategory(hint, "");
+    if (MALE_CATEGORIES.has(mapped)) {
+      category = mapped;
+    } else {
+      category = "其他";
+      audience = "general";
+    }
+  }
+  if (audience === "female" && MALE_ONLY_CATEGORIES.has(category)) {
+    category = "其他";
+    audience = "general";
+  }
   return { category, audience };
 }
 
 export function categoriesForAudience(audienceValue) {
   const audience = normalizeAudience(audienceValue, "all");
-  if (audience === "male") return [...CATEGORY_GROUPS.male, ...CATEGORY_GROUPS.general];
+  if (audience === "male") return [...CATEGORY_GROUPS.male];
   if (audience === "female") return [...CATEGORY_GROUPS.female, ...CATEGORY_GROUPS.general];
   return [...ALL_CATEGORIES];
 }

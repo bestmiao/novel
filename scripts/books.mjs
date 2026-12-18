@@ -10,9 +10,9 @@ import { normalizeAudience, resolveCategoryAndAudience } from "../src/categories
 const ROOT = resolve(import.meta.dirname, "..");
 
 const DEMO_BOOKS = [
-  { file: "chang-an-ye-hua.txt", title: "长安夜话", author: "林青", category: "历史", audience: "male", intro: "雨夜长安，旧案重开。少年掌柜与女捕快追查跨越十年的秘密。", status: "连载中", color: "#0f766e" },
-  { file: "shan-hai-shi-yi.txt", title: "山海拾遗", author: "林青", category: "玄幻", audience: "male", intro: "一封来自海边的信，牵出山与海之间失落的路。", status: "已完结", color: "#7c3f21" },
-  { file: "xing-he-yuan-zheng.txt", title: "星河远征", author: "顾远", category: "科幻", audience: "male", intro: "一条从未记录过的航线，邀请人类走向无声星域。", status: "连载中", color: "#274c77" },
+  { file: "chang-an-ye-hua.txt", title: "长安夜话", author: "林青", category: "官场", audience: "male", intro: "雨夜长安，旧案重开。少年掌柜与女捕快追查官场跨越十年的秘密。", status: "连载中", color: "#0f766e" },
+  { file: "shan-hai-shi-yi.txt", title: "山海拾遗", author: "林青", category: "重生", audience: "male", intro: "重生回到海边小镇，一封旧信牵出山与海之间失落的路。", status: "已完结", color: "#7c3f21" },
+  { file: "xing-he-yuan-zheng.txt", title: "星河远征", author: "顾远", category: "都市", audience: "male", intro: "都市深夜的信号站收到一条从未记录过的航线，邀请众人走向无声星域。", status: "连载中", color: "#274c77" },
   { file: "ren-jian-yan-huo.txt", title: "人间烟火", author: "苏晚", category: "现代言情", audience: "female", intro: "老巷尽头的面馆，收留每一个深夜归人，也收留一段慢慢靠近的感情。", status: "已完结", color: "#9a3412" },
   { file: "jin-se-wei-yang.txt", title: "锦瑟未央", author: "沈清辞", category: "古代言情", audience: "female", intro: "上元灯会初逢，旧婚约重提。她想退婚，他却想陪她再看一次灯。", status: "连载中", color: "#9f1239" },
   { file: "wan-feng-yu-ni.txt", title: "晚风与你", author: "苏念", category: "甜宠", audience: "female", intro: "深夜咖啡馆、雨天的一把伞，和一杯记得她口味的热可可。", status: "已完结", color: "#be185d" },
@@ -180,9 +180,22 @@ async function commandUpdate(positional, options) {
     color: options.color,
     license: options.license,
   };
-  const entries = Object.entries(fields).filter(([, value]) => value !== undefined && value !== true);
+  let entries = Object.entries(fields).filter(([, value]) => value !== undefined && value !== true);
   if (!entries.length) throw new Error("没有要更新的字段，可用 --title --author --category --audience --intro --status --color --license");
   const { env, label } = targetEnv(options);
+  if (fields.category !== undefined || fields.audience !== undefined) {
+    const existing = await queryFirst(env, "SELECT title,author,category,audience,intro FROM books WHERE id=?", id);
+    if (!existing) throw new Error(`小说不存在：${id}`);
+    const resolved = resolveCategoryAndAudience({
+      category: fields.category ?? existing.category,
+      audience: fields.audience ?? existing.audience,
+      title: fields.title ?? existing.title,
+      intro: fields.intro ?? existing.intro,
+    });
+    fields.category = resolved.category;
+    fields.audience = resolved.audience;
+    entries = Object.entries(fields).filter(([, value]) => value !== undefined && value !== true);
+  }
   const sql = `UPDATE books SET ${entries.map(([key]) => `${key}=?`).join(",")}, updated_at=? WHERE id=?`;
   await env.DB.prepare(sql).bind(...entries.map(([, value]) => value), new Date().toISOString(), id).run();
   console.log(`${label}：${id} 已更新`);
@@ -222,7 +235,7 @@ function help() {
   console.log(`小说本地管理脚本（无后台页面）
 
 导入 TXT/EPUB：
-  npm run import -- ./book.epub --remote --audience 男频 --category 玄幻
+  npm run import -- ./book.epub --remote --audience 男频 --category 都市
   npm run import -- ./book.txt --remote --title 书名 --author 作者 --audience 女频 --category 现代言情 --cover ./cover.jpg
   npm run import -- ./book.txt --dry-run
 

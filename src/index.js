@@ -85,7 +85,10 @@ async function handleBooks(env, url) {
   const offset = clampInt(url.searchParams.get("offset"), 0, 100000, 0);
   const where = ["published=1"];
   const params = [];
-  if (audience === "male" || audience === "female") {
+  if (audience === "male") {
+    where.push("audience=?");
+    params.push(audience);
+  } else if (audience === "female") {
     where.push("audience IN (?, 'general')");
     params.push(audience);
   }

@@ -45,7 +45,7 @@
     "audience": "female"
   },
   {
-    "category": "玄幻",
+    "category": "官场",
     "enabled": false,
     "feedUrl": "https://example.com/books.xml",
     "license": "以来源标注为准",

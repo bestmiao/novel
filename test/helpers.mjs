@@ -52,7 +52,7 @@ export function makeEpub() {
     "META-INF/container.xml": `<?xml version="1.0"?><container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>`,
     "OEBPS/content.opf": `<?xml version="1.0"?><package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
       <dc:title>测试小说</dc:title><dc:creator>测试作者</dc:creator><dc:description>原创测试简介</dc:description>
-      <dc:language>zh</dc:language><dc:subject>玄幻</dc:subject><meta name="cover" content="cover"/></metadata>
+      <dc:language>zh</dc:language><dc:subject>官场</dc:subject><meta name="cover" content="cover"/></metadata>
       <manifest>
         <item id="cover" href="cover.jpg" media-type="image/jpeg" properties="cover-image"/>
         <item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/>
