@@ -1,5 +1,5 @@
--- 去除女生分类：站内只保留男频四类（都市、重生、官场、言情）。
--- 旧女频主题归入四类；无法归入四类的旧书下架，不再出现在站内。
+-- 去除女生分类：站内只保留男频五类（都市、重生、官场、言情、黑道）。
+-- 旧女频主题归入五类；无法归入五类的旧书下架，不再出现在站内。
 UPDATE books
 SET category = '言情',
     audience = 'male'
@@ -17,9 +17,9 @@ WHERE category IN ('职场', '家庭');
 
 UPDATE books
 SET audience = 'male'
-WHERE category IN ('都市', '重生', '官场', '言情');
+WHERE category IN ('都市', '重生', '官场', '言情', '黑道');
 
 UPDATE books
 SET published = 0,
     audience = 'general'
-WHERE category NOT IN ('都市', '重生', '官场', '言情');
+WHERE category NOT IN ('都市', '重生', '官场', '言情', '黑道');

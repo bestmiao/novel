@@ -92,11 +92,11 @@ test("导入正文 gzip 压缩并可通过 Worker API 阅读", async (t) => {
     chapters: [{ title: "第一章 锦瑟初逢", content: "上元灯会那夜，她遇见了他。".repeat(20) }],
   });
   const listAll = await (await worker.fetch(new Request("https://novel.test/api/books"), env, {})).json();
-  assert.deepEqual(listAll.categories, ["都市", "重生", "官场", "言情"]);
-  assert.deepEqual(listAll.allCategories, ["都市", "重生", "官场", "言情"]);
+  assert.deepEqual(listAll.categories, ["都市", "重生", "官场", "言情", "黑道"]);
+  assert.deepEqual(listAll.allCategories, ["都市", "重生", "官场", "言情", "黑道"]);
   assert.equal("audience" in listAll, false);
   assert.equal("categoryGroups" in listAll, false);
-  assert.ok(listAll.books.every((book) => ["都市", "重生", "官场", "言情"].includes(book.category)));
+  assert.ok(listAll.books.every((book) => ["都市", "重生", "官场", "言情", "黑道"].includes(book.category)));
   assert.ok(listAll.books.every((book) => !("audience" in book) && !("audienceLabel" in book)));
   const yanqingList = await (await worker.fetch(new Request("https://novel.test/api/books?category=古代言情"), env, {})).json();
   assert.equal(yanqingList.total, 1);

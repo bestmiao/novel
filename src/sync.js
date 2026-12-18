@@ -118,7 +118,7 @@ export async function importBook(env, input, options = {}) {
   const wordCount = chapters.reduce((sum, chapter) => sum + countWords(chapter.content), 0);
   const published = input.published === false ? 0 : 1;
   const category = resolveCategory(input);
-  if (category === "其他") throw new SkipBookError("分类只能是都市、重生、官场、言情");
+  if (category === "其他") throw new SkipBookError("分类只能是都市、重生、官场、言情、黑道");
   const audience = "male";
   const statements = [
     env.DB.prepare(`INSERT INTO books (

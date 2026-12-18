@@ -13,6 +13,7 @@ const DEMO_BOOKS = [
   { file: "chang-an-ye-hua.txt", title: "长安夜话", author: "林青", category: "官场", intro: "雨夜长安，旧案重开。少年掌柜与女捕快追查官场跨越十年的秘密。", status: "连载中", color: "#0f766e" },
   { file: "shan-hai-shi-yi.txt", title: "山海拾遗", author: "林青", category: "重生", intro: "重生回到海边小镇，一封旧信牵出山与海之间失落的路。", status: "已完结", color: "#7c3f21" },
   { file: "xing-he-yuan-zheng.txt", title: "星河远征", author: "顾远", category: "都市", intro: "都市深夜的信号站收到一条从未记录过的航线，邀请众人走向无声星域。", status: "连载中", color: "#274c77" },
+  { file: "ye-se-jiang-hu.txt", title: "夜色江湖", author: "沈野", category: "黑道", intro: "旧码头、旧账本和三声口哨，退隐的人被江湖重新叫回雨夜。", status: "连载中", color: "#1f2937" },
   { file: "ren-jian-yan-huo.txt", title: "人间烟火", author: "苏晚", category: "言情", intro: "老巷尽头的面馆，收留每一个深夜归人，也收留一段慢慢靠近的感情。", status: "已完结", color: "#9a3412" },
 ];
 
@@ -74,7 +75,7 @@ export async function parseLocalBook(file, options = {}) {
     intro,
     title,
   });
-  if (category === "其他") throw new Error("分类只能是都市、重生、官场、言情，请用 --category 指定");
+  if (category === "其他") throw new Error("分类只能是都市、重生、官场、言情、黑道，请用 --category 指定");
   return {
     id: options.id || undefined,
     title,
@@ -185,7 +186,7 @@ async function commandUpdate(positional, options) {
       title: fields.title ?? existing.title,
       intro: fields.intro ?? existing.intro,
     });
-    if (fields.category === "其他") throw new Error("分类只能是都市、重生、官场、言情");
+    if (fields.category === "其他") throw new Error("分类只能是都市、重生、官场、言情、黑道");
     entries = Object.entries(fields).filter(([, value]) => value !== undefined && value !== true);
   }
   const sql = `UPDATE books SET ${entries.map(([key]) => `${key}=?`).join(",")}, updated_at=? WHERE id=?`;

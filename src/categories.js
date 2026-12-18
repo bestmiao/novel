@@ -1,10 +1,10 @@
-export const CATEGORIES = ["都市", "重生", "官场", "言情"];
+export const CATEGORIES = ["都市", "重生", "官场", "言情", "黑道"];
 export const ALL_CATEGORIES = [...CATEGORIES];
 
 const CATEGORY_SET = new Set(CATEGORIES);
 
-// 站内只保留男频四类。旧女频/通用主题只作为来源识别词，
-// 归入四类之一；无法归入四类的主题返回“其他”，不会发布到站内。
+// 站内只保留男频五类。旧女频/通用主题只作为来源识别词，
+// 归入五类之一；无法归入五类的主题返回“其他”，不会发布到站内。
 const CATEGORY_ALIASES = new Map(Object.entries({
   "都市小说": "都市",
   "职场": "都市",
@@ -43,9 +43,15 @@ const CATEGORY_ALIASES = new Map(Object.entries({
   "艳情": "言情",
   "艳情小说": "言情",
   "成人小说": "言情",
+  "黑道小说": "黑道",
+  "黑帮": "黑道",
+  "黑帮小说": "黑道",
+  "江湖": "黑道",
+  "江湖小说": "黑道",
 }));
 
 const CATEGORY_PATTERNS = [
+  [/黑道|黑帮|江湖|mafia|gangster|organized crime|crime syndicate|underworld/i, "黑道"],
   [/情欲类|情欲|情色|艳情|成人小说|erotic fiction|erotica/i, "言情"],
   [/官场|仕途|political fiction|bureaucracy fiction/i, "官场"],
   [/重生|穿越|rebirth|reincarnation|transmigration|time travel/i, "重生"],

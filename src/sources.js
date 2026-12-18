@@ -383,7 +383,7 @@ export async function downloadCandidate(candidateInput, sourceInput, fetchImpl =
     intro,
     title,
   });
-  if (category === "其他") throw new SkipBookError("不属于都市、重生、官场、言情四类，已跳过");
+  if (category === "其他") throw new SkipBookError("不属于都市、重生、官场、言情、黑道五类，已跳过");
   return {
     title,
     author: candidate.author || parsed.author || "",
