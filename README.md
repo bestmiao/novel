@@ -2,7 +2,7 @@
 
 Cloudflare Workers + D1 小说阅读站（D1-only）。**只有读者端，没有后台管理页面、管理员登录或网页上传。**
 
-- 全站访问密码门（Worker secret `SITE_PASSWORD`），登录后 7 天安全 Cookie 会话
+- 全站访问密码门（Worker secret `SITE_PASSWORD`，至少 6 位，可用 6 位数字），登录后 7 天安全 Cookie 会话
 - 首页书架、搜索、继续阅读、热门推荐
 - 分类只有男频五类：都市、重生、官场、言情、黑道（首页可按全部或单类筛选）
 - 小说详情、来源/授权标注、章节目录

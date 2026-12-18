@@ -432,6 +432,20 @@ test("全站访问密码门保护页面和 API，手动更新密码独立", asyn
     headers: { cookie: cookie.split(";")[0] },
   }), env, {});
   assert.equal(authed.status, 200);
+
+  // 哥哥指定 6 位数字密码：允许至少 6 位，防暴力锁定规则不变。
+  env.SITE_PASSWORD = "123456";
+  const sixDigitLogin = await worker.fetch(new Request("https://novel.test/api/site-login", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ password: "123456" }),
+  }), env, {});
+  assert.equal(sixDigitLogin.status, 200);
+  env.SITE_PASSWORD = "12345";
+  const tooShort = await worker.fetch(new Request("https://novel.test/api/site-login", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ password: "12345" }),
+  }), env, {});
+  assert.equal(tooShort.status, 503);
 });
 
 test("高分/高热度门槛与公共领域成人经典", async (t) => {

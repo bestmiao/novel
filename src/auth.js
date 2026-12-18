@@ -35,7 +35,7 @@ export async function constantTimeEqual(input, expected) {
 }
 
 export function sitePassword(env) {
-  return typeof env.SITE_PASSWORD === "string" && env.SITE_PASSWORD.length >= 8 ? env.SITE_PASSWORD : "";
+  return typeof env.SITE_PASSWORD === "string" && env.SITE_PASSWORD.length >= 6 ? env.SITE_PASSWORD : "";
 }
 
 export async function createSiteSessionCookie(env, now = Date.now()) {
