@@ -11,7 +11,9 @@ Cloudflare Workers + D1 小说阅读站（D1-only）。**只有读者端，没�
 - 本地脚本导入 TXT/EPUB，自动识别章节
 - 元数据、章节索引、gzip 章节包和封面全部存 D1；正文/封面拆成 32KiB BLOB 分块
 - 公开书源每天由 Worker Cron 自动同步、去重、压缩存储；中文书名/作者/简介/章节名/正文统一繁转简，转换后仍明显繁体的中文书跳过
-- 只接中文维基文库、Project Gutenberg、Standard Ebooks、Internet Archive、Unglue.it、Open Library 公共领域/开放获取全文，以及配置的公开/授权 OPDS/RSS；不抓盗版小说站
+- 只收现代白话简体小说：同步和本地导入都会做古文检测，古文、文言、半文半白明显的小说不导入；存量古文书同步时删除或下架，已加入书架受保护的除外
+- 默认只接中文维基文库现代白话精选、Project Gutenberg 现代中文、Internet Archive 现代中文公共领域/开放获取全文，以及配置的公开/授权 OPDS/RSS；不抓盗版小说站
+- 五类各有一本原创小说（都市、重生、官场、言情、黑道），作者林小满，标注原创，每本至少 20 章，同步时自动种子导入 D1
 - 内置演示数据均为原创短篇
 
 ## 架构
@@ -119,6 +121,13 @@ npm run import -- ./book.txt --remote \
 
 同一书名+作者再次导入会更新正文；内容未变化会自动跳过。加 `--draft` 可先导入为草稿，之后用脚本发布。
 
+原创小说种子（五类各一本，现代白话简体）：
+
+```bash
+npm run build:original
+npm run seed:original -- --remote
+```
+
 管理命令：
 
 ```bash
@@ -137,13 +146,9 @@ npm run books -- delete <小说ID> --remote
 
 | 来源 | 默认范围 | 说明 |
 | --- | --- | --- |
-| 中文维基文库 | 精选 14 部公共领域小说 | MediaWiki API 批量读取章节子页，覆盖都市、官场、言情、黑道 |
-| Project Gutenberg 中文 | 中文目录 | 官方 OPDS 搜索；逐本核对 `Public domain` 后下载全文 |
-| Project Gutenberg 分类 | 言情、官场、黑道、重生 | 官方 OPDS 主题搜索；逐本核对权利 |
-| Standard Ebooks | 公开新书 Atom feed | 下载 EPUB，并跟随其下载页的临时链接 |
-| Internet Archive | 中文及英文言情、明确公共领域/CC 标注 | 受限借阅或授权不明确的条目直接跳过 |
-| Unglue.it | 言情、官场 OPDS | 只接受明确标注 PD/CC 的 open-access EPUB |
-| Open Library | 都市、黑道、重生 OPDS 2.0 | 只选 open-access 版本；IA 版本再核对 rights，借阅版不导入 |
+| 中文维基文库现代白话精选 | 鲁迅、老舍、郁达夫、穆时英、刘呐鸥等现代白话作品 | MediaWiki API 批量读取章节子页/显式页面，覆盖都市、官场、言情 |
+| Project Gutenberg 现代中文 | 鲁迅、老舍等现代中文目录 | Gutendex 搜索；逐本核对 `Public domain` 后下载全文，古文检测不过跳过 |
+| Internet Archive 现代中文 | 1919-1975 中文、明确公共领域/CC 标注 | 受限借阅、授权不明确或古文检测不过的条目直接跳过 |
 
 网站首页搜索框下方和“我的”页都有“手动更新”按钮。点击后输入密码即可立即同步；接口有 5 分钟冷却、防重复同步和失败次数限制。全站访问密码只通过 Worker secret `SITE_PASSWORD` 设置，手动更新密码保持独立、只通过 Worker secret `MANUAL_SYNC_PASSWORD` 设置，不要写进代码、仓库或本文档：
 
@@ -154,7 +159,7 @@ npx wrangler secret put MANUAL_SYNC_PASSWORD
 
 `wrangler.jsonc` 已设置 `keep_vars: true` 并声明这两个 secret 为必填，Git 自动部署会保留 Cloudflare 后台设置的变量和密钥，不会覆盖或删除。
 
-中文书源排在轮转前面优先同步；英文公共领域书源保留补充五类分类，不含繁体中文。只加入高分/高热度书：有星级评分需至少 4.0 分且至少 50 个评价；无星级时下载量需至少 10000，或收藏/借阅等热度至少 1000；中文维基文库只保留人工精选名著（含公共领域成人经典金瓶梅、肉蒲团等，归入言情）。低分或无可靠评分/热度数据的书跳过，详情页显示评分/热度来源。为适应 Workers Free 每 invocation 50 个外部子请求（重定向也计数），14 个默认书源不会一次全跑：每次手动/凌晨同步按 D1 中保存的轮转位置顺序跑 3 个书源、最多导入 3 本，约 5 次轮完一圈；只靠每天凌晨自动同步约 5 天一圈，手动更新可提前推进。整批最多发起 18 次外部 fetch（按每次含一次重定向估算约 36 个子请求，留有余量），每源最多检查 8 个未处理候选、最多尝试下载 2 本；已导入/已删除/分类不符的候选批量预检，不再逐本重复请求。同步时不额外下载远程封面（EPUB 内嵌封面仍保留），无封面时生成文字封面。预算不足时未跑完的书源会留到下次优先继续。D1 内容达到 450MB 后自动停止同步，避免撑爆免费版 500MB 单库上限。同步会按以下规则去重：
+默认书源只保留现代中文来源。只加入现代白话简体、高分/高热度书：有星级评分需至少 4.0 分且至少 50 个评价；无星级时下载量需至少 10000，或收藏/借阅等热度至少 1000；中文维基文库只保留人工精选的现代白话作品。古文、文言、半文半白明显的小说即使评分高也不导入，言情类也不收古典成人小说。低分或无可靠评分/热度数据的书跳过，详情页显示评分/热度来源。为适应 Workers Free 每 invocation 50 个外部子请求（重定向也计数），默认书源按 D1 中保存的轮转位置分批跑：每次手动/凌晨同步最多跑 3 个书源、最多导入 3 本，手动更新可提前推进。同步开始会先清理存量古文书并种子导入五类原创小说；已加入书架受保护的古文书保留，移出书架后才清理。整批最多发起 18 次外部 fetch（按每次含一次重定向估算约 36 个子请求，留有余量），每源最多检查 8 个未处理候选、最多尝试下载 2 本；已导入/已删除/分类不符的候选批量预检，不再逐本重复请求。同步时不额外下载远程封面（EPUB 内嵌封面仍保留），无封面时生成文字封面。预算不足时未跑完的书源会留到下次优先继续。D1 内容达到 450MB 后自动停止同步，避免撑爆免费版 500MB 单库上限。同步会按以下规则去重：
 
 1. 来源类型 + 来源 ID
 2. 书名 + 作者
@@ -162,7 +167,7 @@ npx wrangler secret put MANUAL_SYNC_PASSWORD
 
 每本书详情页会显示来源和授权。同步状态可通过 `/api/health` 查看。公开书源的英文/中文主题会自动映射到站内五类，例如 `romance` / `historical romance`→言情、`political fiction`→官场、`erotic fiction` / 情欲→言情、穿越→重生、职场/家庭→都市、黑帮/江湖/`mafia`→黑道；无法归入都市、重生、官场、言情、黑道的书会跳过，不进站内。书源配置可显式写 `"category"`（只能是五类之一）。
 
-Feedbooks、Global Grey、HathiTrust 已核实但未默认启用：Feedbooks 当前公开接口主要给商业目录/试读，Global Grey 无合适分类 Feed 且现站以非小说为主，HathiTrust 全文 Data API 需要密钥/批准 IP。它们没有可直接稳定导入的合法全文接口，所以不硬加。
+Standard Ebooks、Unglue.it、Open Library、Feedbooks、Global Grey、HathiTrust 未默认启用：默认站内只收现代白话简体中文小说，英文公共领域书源不再默认导入；自定义 OPDS/RSS 仍可配置公开/授权来源，但同样要过现代白话简体检测。
 
 ### 修改书源配置
 
@@ -230,4 +235,4 @@ npm run check
 npx wrangler deploy --dry-run
 ```
 
-测试覆盖 TXT/EPUB 解析、章节识别、gzip 存储、Worker 只读 API、无后台路由、维基文库/Gutenberg/Standard Ebooks/Internet Archive/Unglue.it/Open Library 同步与去重，北京时间凌晨 01:00 的 Cron 配置、手动更新密码校验/冷却/防重复同步，以及 14 书源分批轮转、子请求预算模拟和繁转简。
+测试覆盖 TXT/EPUB 解析、章节识别、gzip 存储、Worker 只读 API、无后台路由、维基文库/Gutenberg/Standard Ebooks/Internet Archive/Unglue.it/Open Library 同步与去重，北京时间凌晨 01:00 的 Cron 配置、手动更新密码校验/冷却/防重复同步、书源分批轮转、子请求预算模拟、繁转简、现代白话古文检测、存量古文清理与书架保护，以及五类原创小说各至少一本、每本至少 20 章。

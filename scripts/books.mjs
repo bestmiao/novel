@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { decodeTextBytes, parseEpub, splitChapters } from "../src/text.js";
@@ -51,6 +51,34 @@ function mimeForCover(path) {
   return "image/jpeg";
 }
 
+export function parseBookMetadata(text) {
+  const metadata = {};
+  for (const line of String(text).split(/\r?\n/).slice(0, 12)) {
+    const match = line.match(/^#\s*(书名|作者|分类|简介|状态)\s*[：:]\s*(.+)$/);
+    if (!match) continue;
+    const key = { 书名: "title", 作者: "author", 分类: "category", 简介: "intro", 状态: "status" }[match[1]];
+    metadata[key] = match[2].trim();
+  }
+  return metadata;
+}
+
+export function parseExplicitChapters(body) {
+  const chapters = [];
+  let current = null;
+  for (const line of String(body).split(/\r?\n/)) {
+    const match = line.match(/^第\s*[0-9一二三四五六七八九十百]+\s*章\s*(.*)$/);
+    if (match) {
+      if (current) chapters.push(current);
+      current = { title: line.trim(), lines: [] };
+    } else if (current) current.lines.push(line);
+  }
+  if (current) chapters.push(current);
+  return chapters.map((chapter) => ({
+    title: chapter.title,
+    content: chapter.lines.join("\n").trim(),
+  })).filter((chapter) => chapter.content);
+}
+
 export async function parseLocalBook(file, options = {}) {
   const path = resolve(file);
   const data = readFileSync(path);
@@ -58,7 +86,10 @@ export async function parseLocalBook(file, options = {}) {
   let parsed;
   if (ext === ".epub") parsed = await parseEpub(data);
   else if (ext === ".txt" || ext === ".text" || ext === ".md") {
-    parsed = { chapters: splitChapters(decodeTextBytes(data), options.title || basename(path, ext)) };
+    const rawText = decodeTextBytes(data);
+    const metadata = parseBookMetadata(rawText);
+    const body = rawText.replace(/^(?:#.*\r?\n)+/, "");
+    parsed = { ...metadata, chapters: options.explicitChapters ? parseExplicitChapters(body) : splitChapters(body, options.title || metadata.title || basename(path, ext)) };
   } else {
     throw new Error("只支持 TXT / EPUB 文件");
   }
@@ -67,10 +98,10 @@ export async function parseLocalBook(file, options = {}) {
     const coverPath = resolve(options.cover);
     cover = { data: readFileSync(coverPath), type: mimeForCover(coverPath), name: basename(coverPath) };
   }
-  const title = options.title || parsed.title || basename(path, ext);
+  const title = (options.title || parsed.title || basename(path, ext)).replace(/^《|》$/g, "");
   const intro = options.intro || parsed.intro || "";
   const category = resolveCategory({
-    category: options.category || parsed.subjects?.[0],
+    category: options.category || parsed.category || parsed.subjects?.[0],
     subjects: parsed.subjects || [],
     intro,
     title,
@@ -79,7 +110,7 @@ export async function parseLocalBook(file, options = {}) {
   return {
     id: options.id || undefined,
     title,
-    author: options.author || parsed.author || "佚名",
+    author: (options.author || parsed.author || "佚名").replace(/[（(]原创[）)]$/, "").trim(),
     category,
     intro,
     status: options.status || "连载中",
@@ -123,8 +154,34 @@ async function commandImport(positional, options) {
     return;
   }
   const { env, label } = targetEnv(options);
-  const result = await importBook(env, book, { force: Boolean(options.force) });
+  const result = await importBook(env, book, { force: Boolean(options.force), requireModernVernacular: true });
   printImportResult(result, label);
+  env.DB.close?.();
+}
+
+async function commandSeedOriginal(options) {
+  const { env, label } = targetEnv(options);
+  const dir = join(ROOT, "examples/original");
+  if (!existsSync(dir)) throw new Error("缺少 examples/original 原创小说目录");
+  const files = readdirSync(dir).filter((name) => name.endsWith(".txt")).sort();
+  if (!files.length) throw new Error("examples/original 里没有 TXT 原创小说");
+  for (const file of files) {
+    const book = await parseLocalBook(join(dir, file), { explicitChapters: true });
+    if (!book.title || !book.author || !book.category) throw new Error(`${file} 缺少书名/作者/分类注释`);
+    book.sourceType = "original";
+    book.sourceId = file.replace(/\.txt$/, "");
+    book.sourceName = "原创小说";
+    book.license = "原创";
+    book.qualitySource = "原创";
+    book.qualityLabel = "原创小说";
+    book.status = book.status || "已完结";
+    const result = await importBook(env, book, {
+      force: Boolean(options.force),
+      requireModernVernacular: true,
+      skipCoverFetch: true,
+    });
+    printImportResult(result, label);
+  }
   env.DB.close?.();
 }
 
@@ -136,7 +193,7 @@ async function commandSeedDemo(options) {
     book.sourceId = demo.file;
     book.sourceName = "原创演示";
     book.license = "原创演示文本";
-    const result = await importBook(env, book, { force: Boolean(options.force) });
+    const result = await importBook(env, book, { force: Boolean(options.force), requireModernVernacular: true });
     printImportResult(result, label);
   }
   env.DB.close?.();
@@ -247,6 +304,10 @@ function help() {
   npm run import -- ./book.txt --remote --title 书名 --author 作者 --category 言情 --cover ./cover.jpg
   npm run import -- ./book.txt --dry-run
 
+原创小说：
+  npm run seed:original -- --remote
+  npm run seed:original -- --local
+
 演示数据：
   npm run seed:demo -- --remote
   npm run seed:demo -- --local
@@ -267,6 +328,7 @@ export async function main(argv = process.argv.slice(2)) {
   if (command === "help" || options.help) return help();
   if (command === "import") return commandImport(positional, options);
   if (command === "seed-demo") return commandSeedDemo(options);
+  if (command === "seed-original") return commandSeedOriginal(options);
   if (command === "list") return commandList(options);
   if (command === "publish") return commandPublish(positional, options, true);
   if (command === "unpublish") return commandPublish(positional, options, false);

@@ -67,8 +67,8 @@ export async function updateShelfProtection(env, action, rawBookIds) {
 
   if (action === "unprotect" && found.length) {
     const foundPlaceholders = found.map(() => "?").join(",");
-    // 保护清零后，繁转简失败的书恢复到可清理状态；仍有其他书架保护时不清。
-    await env.DB.prepare(`UPDATE books SET simplified_failed_at=NULL
+    // 保护清零后，繁转简/古文检测失败的书恢复到可清理状态；仍有其他书架保护时不清。
+    await env.DB.prepare(`UPDATE books SET simplified_failed_at=NULL, vernacular_failed_at=NULL
       WHERE id IN (${foundPlaceholders})
         AND NOT EXISTS (
           SELECT 1 FROM book_shelf_protection

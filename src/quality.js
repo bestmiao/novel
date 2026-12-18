@@ -27,7 +27,7 @@ export function normalizeQuality(input = {}) {
 export function assessQuality(input = {}) {
   const quality = normalizeQuality(input);
   if (quality.curatedClassic) {
-    return { ok: true, reason: "精选名著", quality: { ...quality, qualityLabel: quality.qualityLabel || "精选名著" } };
+    return { ok: true, reason: "现代白话精选", quality: { ...quality, qualityLabel: quality.qualityLabel || "现代白话精选" } };
   }
   if (quality.rating != null) {
     if (quality.rating >= QUALITY_THRESHOLDS.minRating

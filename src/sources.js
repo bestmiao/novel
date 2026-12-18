@@ -4,156 +4,64 @@ import { normalizeCategory, resolveCategory } from "./categories.js";
 export const DEFAULT_SOURCES = [
   {
     type: "wikisource",
-    name: "中文维基文库",
+    name: "中文维基文库现代白话精选",
     enabled: true,
     language: "zh",
     limitPerRun: 1,
     maxBookBytes: 12 * 1024 * 1024,
     category: "其他",
     works: [
-      { title: "官場現形記", displayTitle: "官场现形记", author: "李宝嘉", category: "官场", intro: "晚清谴责小说，写官场钻营、捐官与吏治腐败。" },
-      { title: "二十年目睹之怪現狀", displayTitle: "二十年目睹之怪现状", author: "吴趼人", category: "官场", intro: "以亲历见闻写晚清官场、商场与世态。" },
-      { title: "海上花列傳", displayTitle: "海上花列传", author: "韩邦庆", category: "都市", intro: "写晚清上海租界妓院与都市人情。" },
-      { title: "老殘遊記", displayTitle: "老残游记", author: "刘鹗", category: "都市", intro: "游医老残行走江湖，见官场与民间疾苦。" },
-      { title: "紅樓夢", displayTitle: "红楼梦", author: "曹雪芹", category: "言情", intro: "贾宝玉与林黛玉、薛宝钗的爱情悲剧及贾府兴衰。" },
-      { title: "金瓶梅", displayTitle: "金瓶梅", author: "兰陵笑笑生", category: "言情", intro: "西门庆与潘金莲等人的欲望、家庭与世情故事。", qualityLabel: "公共领域成人经典" },
-      { title: "肉蒲團", displayTitle: "肉蒲团", author: "李渔", category: "言情", intro: "明末清初世情小说，以未央生经历写欲望与因果。", qualityLabel: "公共领域成人经典" },
-      { title: "弁而釵", displayTitle: "弁而钗", author: "醉西湖心月主人", category: "言情", intro: "明代世情小说集，写情与欲的纠葛。", qualityLabel: "公共领域成人经典" },
-      { title: "宜春香質", displayTitle: "宜春香质", author: "醉西湖心月主人", category: "言情", intro: "明代世情小说，以风月、雪月、花月、月月四集写人情欲望。", qualityLabel: "公共领域成人经典" },
-      { title: "燈草和尚", displayTitle: "灯草和尚", author: "佚名", category: "言情", intro: "清代世情小说，写杨官儿与灯草和尚的奇遇。", qualityLabel: "公共领域成人经典" },
-      { title: "姑妄言", displayTitle: "姑妄言", author: "曹去晶", category: "言情", intro: "清代世情小说，写瞿友、钟情等人的情场与世态。", qualityLabel: "公共领域成人经典" },
-      { title: "隔簾花影", displayTitle: "隔帘花影", author: "佚名", category: "言情", intro: "清代世情小说，续写金瓶梅人物后事与欲望因果。", qualityLabel: "公共领域成人经典" },
-      { title: "續金瓶梅", displayTitle: "续金瓶梅", author: "丁耀亢", category: "言情", intro: "清初续作，写西门庆等人转世后的因果报应。", qualityLabel: "公共领域成人经典" },
-      { title: "三俠五義", displayTitle: "三侠五义", author: "石玉昆", category: "黑道", intro: "包拯断案与南侠展昭等江湖侠客故事。" },
-      { title: "小五義", displayTitle: "小五义", author: "石玉昆", category: "黑道", intro: "续写五义后人行走江湖、惩奸除恶。" },
-      { title: "儒林外史", displayTitle: "儒林外史", author: "吴敬梓", category: "官场", intro: "讽刺科举、功名与士林世态。" },
-      { title: "文明小史", displayTitle: "文明小史", author: "李宝嘉", category: "都市", intro: "晚清新旧冲突下的官场与都市世态。" },
-      { title: "孽海花", displayTitle: "孽海花", author: "曾朴", category: "官场", intro: "以金雯青与傅彩云写晚清政局和情场。" },
-      { title: "品花寶鑒", displayTitle: "品花宝鉴", author: "陈森", category: "言情", intro: "清代都市梨园与才子佳人故事。" },
-      { title: "花月痕", displayTitle: "花月痕", author: "魏秀仁", category: "言情", intro: "韩荷生与杜采秋的爱情悲剧。" },
-      { title: "恨海", displayTitle: "恨海", author: "吴趼人", category: "言情", intro: "庚子之乱中的婚约、离散与情海波澜。" },
+      { title: "駱駝祥子", displayTitle: "骆驼祥子", author: "老舍", category: "都市", intro: "人力车夫祥子在北平城里为一辆自己的车挣扎半生。" },
+      { title: "四世同堂", displayTitle: "四世同堂", author: "老舍", category: "都市", intro: "抗战时期北平小羊圈胡同里，祁家四代人的家国与日常。" },
+      { title: "阿Q正傳", displayTitle: "阿Q正传", author: "鲁迅", category: "都市", intro: "未庄雇工阿Q的精神胜利法与悲剧命运。" },
+      { title: "傷逝 (魯迅)", displayTitle: "伤逝", author: "鲁迅", category: "言情", intro: "涓生与子君从相爱同居到理想破灭的爱情悲剧。" },
+      { title: "沉淪 (郁達夫)", displayTitle: "沉沦", author: "郁达夫", category: "言情", intro: "留日青年在孤独、欲望与自尊之间的挣扎。", qualityLabel: "现代白话精选" },
+      { title: "春風沉醉的晚上", displayTitle: "春风沉醉的晚上", author: "郁达夫", category: "言情", intro: "失业青年与烟厂女工在上海夜晚的相遇与克制。" },
+      { title: "上海的狐步舞(一個斷片)", displayTitle: "上海的狐步舞", author: "穆时英", category: "都市", intro: "霓虹、舞场与欲望交织的上海夜生活切片。" },
+      {
+        title: "都市風景線", displayTitle: "都市风景线", author: "刘呐鸥", category: "都市",
+        intro: "刘呐鸥现代都市短篇集，写上海的游戏、风景与男女关系。",
+        pages: ["遊戲 (劉吶鷗)", "風景", "流", "熱情之骨", "兩個時間的不感症者", "禮儀和衛生", "殘留", "方程式"],
+      },
+      { title: "端午節", displayTitle: "端午节", author: "鲁迅", category: "官场", intro: "兼做官僚的教员方玄绰和他的“差不多”哲学。" },
+      { title: "高老夫子", displayTitle: "高老夫子", author: "鲁迅", category: "官场", intro: "高老夫子到女校讲课前后的虚伪与狼狈。" },
+      { title: "肥皂", displayTitle: "肥皂", author: "鲁迅", category: "官场", intro: "四铭买肥皂背后的道学面孔与隐秘心思。" },
+      { title: "離婚", displayTitle: "离婚", author: "鲁迅", category: "言情", intro: "爱姑为婚姻抗争多年，最终在威势面前低头。" },
+      { title: "幸福的家庭", displayTitle: "幸福的家庭", author: "鲁迅", category: "言情", intro: "作家想象中的幸福家庭与现实生活的对照。" },
+      { title: "祝福", displayTitle: "祝福", author: "鲁迅", category: "都市", intro: "祥林嫂在鲁镇的遭遇与无声的悲剧。" },
+      { title: "孤獨者", displayTitle: "孤独者", author: "鲁迅", category: "都市", intro: "魏连殳从孤高到沉沦的人生转折。" },
+      { title: "弟兄", displayTitle: "弟兄", author: "鲁迅", category: "都市", intro: "张沛君兄弟情深背后的现实算计。" },
+      { title: "在酒樓上", displayTitle: "在酒楼上", author: "鲁迅", category: "都市", intro: "吕纬甫在酒楼上讲述自己消磨志气的半生。" },
     ],
   },
   {
     type: "gutenberg",
-    name: "Project Gutenberg 中文",
+    name: "Project Gutenberg 现代中文",
     enabled: true,
     languages: ["zh"],
-    limitPerRun: 1,
-    maxBookBytes: 8 * 1024 * 1024,
-    category: "其他",
-  },
-  {
-    type: "internet-archive",
-    name: "Internet Archive 中文",
-    enabled: true,
-    query: 'mediatype:texts AND language:chi AND year:[1800 TO 1929] AND (rights:"public domain" OR licenseurl:*publicdomain*)',
+    search: "鲁迅",
     limitPerRun: 1,
     maxBookBytes: 8 * 1024 * 1024,
     category: "其他",
   },
   {
     type: "gutenberg",
-    name: "Project Gutenberg 言情",
+    name: "Project Gutenberg 老舍",
     enabled: true,
-    languages: ["en"],
-    topic: "romance",
-    limitPerRun: 1,
-    maxBookBytes: 8 * 1024 * 1024,
-    category: "言情",
-  },
-  {
-    type: "gutenberg",
-    name: "Project Gutenberg 官场",
-    enabled: true,
-    languages: ["en"],
-    topic: "political fiction",
-    limitPerRun: 1,
-    maxBookBytes: 8 * 1024 * 1024,
-    category: "官场",
-  },
-  {
-    type: "gutenberg",
-    name: "Project Gutenberg 黑道",
-    enabled: true,
-    languages: ["en"],
-    topic: "mafia",
-    limitPerRun: 1,
-    maxBookBytes: 8 * 1024 * 1024,
-    category: "黑道",
-  },
-  {
-    type: "gutenberg",
-    name: "Project Gutenberg 重生",
-    enabled: true,
-    languages: ["en"],
-    topic: "reincarnation",
-    limitPerRun: 1,
-    maxBookBytes: 8 * 1024 * 1024,
-    category: "重生",
-  },
-  {
-    type: "standard-ebooks",
-    name: "Standard Ebooks",
-    enabled: true,
-    feedUrl: "https://standardebooks.org/feeds/atom/new-releases",
-    limitPerRun: 1,
-    maxBookBytes: 8 * 1024 * 1024,
-    category: "其他",
-  },
-  {
-    type: "unglue",
-    name: "Unglue.it 言情",
-    enabled: true,
-    feedUrl: "https://unglue.it/api/opds/all/kw.Romance/?order_by=popular",
-    limitPerRun: 1,
-    maxBookBytes: 8 * 1024 * 1024,
-    category: "言情",
-  },
-  {
-    type: "unglue",
-    name: "Unglue.it 官场",
-    enabled: true,
-    feedUrl: "https://unglue.it/api/opds/all/kw.Political%20fiction/?order_by=popular",
-    limitPerRun: 1,
-    maxBookBytes: 8 * 1024 * 1024,
-    category: "官场",
-  },
-  {
-    type: "open-library",
-    name: "Open Library 都市",
-    enabled: true,
-    query: "urban fiction",
+    languages: ["zh"],
+    search: "老舍",
     limitPerRun: 1,
     maxBookBytes: 8 * 1024 * 1024,
     category: "都市",
   },
   {
-    type: "open-library",
-    name: "Open Library 黑道",
-    enabled: true,
-    query: "mafia fiction",
-    limitPerRun: 1,
-    maxBookBytes: 8 * 1024 * 1024,
-    category: "黑道",
-  },
-  {
-    type: "open-library",
-    name: "Open Library 重生",
-    enabled: true,
-    query: "reincarnation fiction",
-    limitPerRun: 1,
-    maxBookBytes: 8 * 1024 * 1024,
-    category: "重生",
-  },
-  {
     type: "internet-archive",
-    name: "Internet Archive 言情",
+    name: "Internet Archive 现代中文",
     enabled: true,
-    query: 'mediatype:texts AND language:eng AND subject:(romance OR "love stories") AND year:[1800 TO 1929] AND (rights:"public domain" OR licenseurl:*publicdomain*)',
+    query: 'mediatype:texts AND language:chi AND year:[1919 TO 1975] AND (rights:"public domain" OR licenseurl:*publicdomain* OR licenseurl:*creativecommons*)',
     limitPerRun: 1,
     maxBookBytes: 8 * 1024 * 1024,
-    category: "言情",
+    category: "其他",
   },
 ];
 
@@ -501,8 +409,9 @@ function listWikisource(source, cursor) {
     workTitle: work.title,
     language,
     curatedClassic: true,
-    qualitySource: "中文维基文库精选",
-    qualityLabel: work.qualityLabel || "精选名著",
+    qualitySource: "中文维基文库现代白话精选",
+    qualityLabel: work.qualityLabel || "现代白话精选",
+    pages: Array.isArray(work.pages) ? work.pages : null,
   }));
   return { candidates, nextCursor: String((start + 1) % works.length) };
 }
@@ -737,19 +646,54 @@ function naturalPageCompare(a, b) {
   return a.localeCompare(b, "zh-Hans-CN", { numeric: true, sensitivity: "base" });
 }
 
+function cleanParsedWikisourceHtml(html) {
+  let text = htmlToText(html);
+  const lines = text.split("\n").map((line) => line.trim()).filter(Boolean);
+  const sisterIndex = lines.findIndex((line) => line.includes("姊妹计划") || line.includes("姊妹計劃"));
+  const bodyLines = (sisterIndex >= 0 ? lines.slice(sisterIndex + 1) : lines)
+    .filter((line) => line !== "[编辑]" && line !== "[編輯]" && line !== "​");
+  const tailIndex = bodyLines.findIndex((line) =>
+    /^\d{4}年1月1日，这部作品/.test(line)
+    || /^Public domainPublic domain/.test(line)
+    || line.includes("本作品现时在两岸因著作权保护期届满")
+    || line.includes("本作品現時在兩岸因著作權保護期屆滿"));
+  return (tailIndex >= 0 ? bodyLines.slice(0, tailIndex) : bodyLines).join("\n\n");
+}
+
+async function fetchParsedWikisourcePage(candidate, source, fetchImpl, title) {
+  const language = candidate.language || source.language || "zh";
+  const api = `https://${language}.wikisource.org/w/api.php`;
+  const params = new URLSearchParams({
+    action: "parse",
+    format: "json",
+    formatversion: "2",
+    page: title,
+    prop: "text",
+  });
+  const data = await fetchJson(`${api}?${params}`, {
+    fetchImpl,
+    maxBytes: source.maxBookBytes,
+    timeoutMs: 60000,
+  });
+  return cleanParsedWikisourceHtml(data.parse?.text || "");
+}
+
 async function downloadWikisource(candidate, source, fetchImpl) {
   const language = candidate.language || source.language || "zh";
   const api = `https://${language}.wikisource.org/w/api.php`;
-  const listParams = new URLSearchParams({
-    action: "query",
-    format: "json",
-    formatversion: "2",
-    list: "allpages",
-    apprefix: `${candidate.workTitle}/`,
-    aplimit: "max",
-  });
-  const listData = await fetchJson(`${api}?${listParams}`, { fetchImpl, maxBytes: 2 * 1024 * 1024, timeoutMs: 30000 });
-  let pages = (listData.query?.allpages || []).map((page) => page.title).sort(naturalPageCompare);
+  let pages = Array.isArray(candidate.pages) && candidate.pages.length ? [...candidate.pages] : null;
+  if (!pages) {
+    const listParams = new URLSearchParams({
+      action: "query",
+      format: "json",
+      formatversion: "2",
+      list: "allpages",
+      apprefix: `${candidate.workTitle}/`,
+      aplimit: "max",
+    });
+    const listData = await fetchJson(`${api}?${listParams}`, { fetchImpl, maxBytes: 2 * 1024 * 1024, timeoutMs: 30000 });
+    pages = (listData.query?.allpages || []).map((page) => page.title).sort(naturalPageCompare);
+  }
   // 序/前言保留，正文页优先；避免把版本说明等子页当章节。
   pages = pages.filter((title) => !/\/(?:版本|说明|說明|校对|校對|目录|目錄)$/.test(title));
   if (!pages.length) pages = [candidate.workTitle];
@@ -777,17 +721,30 @@ async function downloadWikisource(candidate, source, fetchImpl) {
     for (const title of batch) {
       const page = byTitle.get(title);
       const wikitext = page?.revisions?.[0]?.slots?.main?.content || "";
-      const cleaned = cleanWikitext(wikitext);
+      let cleaned = cleanWikitext(wikitext);
+      if (cleaned.text.length < 80 && /<pages\b/i.test(wikitext)) {
+        const parsedText = await fetchParsedWikisourcePage(candidate, source, fetchImpl, title);
+        cleaned = { title: cleaned.title, text: parsedText };
+      }
       if (cleaned.text.length < 80) continue;
       totalChars += cleaned.text.length;
       if (totalChars > 3_500_000) throw new SkipBookError("维基文库全文过大，已跳过以保护 D1 空间");
+      const suffix = title.split("/").slice(1).join("/");
+      const fallbackTitle = /^\d+$/.test(suffix)
+        ? `第${Number(suffix)}章`
+        : suffix === "序" || suffix === "序幕"
+          ? "序章"
+          : (candidate.pages ? title.replace(/\s*\([^)]*\)\s*$/, "") : suffix) || candidate.title;
       chapters.push({
-        title: cleaned.title || title.split("/").slice(1).join("/") || candidate.title,
+        title: cleaned.title || fallbackTitle,
         content: cleaned.text,
       });
     }
   }
   if (!chapters.length) throw new SkipBookError("维基文库未识别到章节，已跳过");
+  const finalChapters = chapters.length === 1 && chapters[0].content.length > 6500
+    ? splitChapters(chapters[0].content, chapters[0].title)
+    : chapters;
   return {
     title: candidate.title,
     author: candidate.author,
@@ -801,7 +758,7 @@ async function downloadWikisource(candidate, source, fetchImpl) {
     license: candidate.license,
     coverUrl: "",
     cover: null,
-    chapters,
+    chapters: finalChapters,
     curatedClassic: candidate.curatedClassic,
     qualitySource: candidate.qualitySource,
     qualityLabel: candidate.qualityLabel,

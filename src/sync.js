@@ -5,6 +5,8 @@ import { convertBookToSimplified } from "./simplified.js";
 import { assessQuality, normalizeQuality, qualityLabel } from "./quality.js";
 import { resolveCategory } from "./categories.js";
 import { isShelfProtected } from "./shelf-protection.js";
+import { assessModernVernacular } from "./vernacular.js";
+import ORIGINAL_BOOKS from "./original-books.json" with { type: "json" };
 
 const COLORS = ["#0f766e", "#7c3f21", "#274c77", "#9a3412", "#365314", "#6d28d9", "#9f1239", "#155e75"];
 
@@ -75,6 +77,15 @@ export async function importBook(env, inputInput, options = {}) {
   }
   const chapters = (input.chapters || []).filter((chapter) => chapter?.content?.trim());
   if (!chapters.length) throw new SkipBookError("没有可导入章节");
+  const vernacularAssessment = assessModernVernacular({ ...input, chapters });
+  input.vernacularAssessment = vernacularAssessment;
+  if (options.requireModernVernacular && !vernacularAssessment.ok) {
+    const protectedExisting = await findExistingBook(env, input).catch(() => null);
+    if (protectedExisting && await isShelfProtected(env, protectedExisting.id)) {
+      return { status: "skipped", reason: "shelf-protected-classical", bookId: protectedExisting.id, vernacularAssessment };
+    }
+    throw new SkipBookError(vernacularAssessment.reason);
+  }
   const title = String(input.title || "未命名").trim();
   const author = String(input.author || "").trim();
   const sourceType = String(input.sourceType || "local");
@@ -162,8 +173,8 @@ export async function importBook(env, inputInput, options = {}) {
   const statements = [
     env.DB.prepare(`INSERT INTO books (
       id,title,author,category,audience,intro,status,cover_key,cover_type,color,word_count,chapter_count,views,published,
-      source_type,source_id,source_name,source_url,license,content_hash,created_at,updated_at,simplified_at,simplified_failed_at,rating,rating_count,popularity,quality_source,quality_label
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      source_type,source_id,source_name,source_url,license,content_hash,created_at,updated_at,simplified_at,simplified_failed_at,rating,rating_count,popularity,quality_source,quality_label,vernacular_checked_at,vernacular_failed_at
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET
       title=excluded.title, author=excluded.author, category=excluded.category, audience=excluded.audience, intro=excluded.intro,
       status=excluded.status, cover_key=excluded.cover_key, cover_type=excluded.cover_type, color=excluded.color,
@@ -172,7 +183,8 @@ export async function importBook(env, inputInput, options = {}) {
       source_url=excluded.source_url, license=excluded.license, content_hash=excluded.content_hash,
       updated_at=excluded.updated_at, simplified_at=excluded.simplified_at, simplified_failed_at=excluded.simplified_failed_at,
       rating=excluded.rating, rating_count=excluded.rating_count, popularity=excluded.popularity,
-      quality_source=excluded.quality_source, quality_label=excluded.quality_label`).bind(
+      quality_source=excluded.quality_source, quality_label=excluded.quality_label,
+      vernacular_checked_at=excluded.vernacular_checked_at, vernacular_failed_at=excluded.vernacular_failed_at`).bind(
       bookId,
       title,
       author,
@@ -202,6 +214,8 @@ export async function importBook(env, inputInput, options = {}) {
       normalizeQuality(input).popularity,
       normalizeQuality(input).qualitySource,
       qualityLabel(input) || null,
+      vernacularAssessment.ok ? now : (existing?.vernacular_checked_at || null),
+      vernacularAssessment.ok ? null : (existing?.vernacular_failed_at || null),
     ),
     env.DB.prepare("DELETE FROM chapters WHERE book_id=?").bind(bookId),
   ];
@@ -298,27 +312,73 @@ async function writeRotation(env, nextIndex, cycle) {
 }
 
 
-async function convertOneExistingBook(env) {
+async function readBookChapters(env, book, { sampleOnly = false } = {}) {
+  const chapterRows = await all(env, `SELECT idx,title,pack_key,pack_index
+    FROM chapters WHERE book_id=? ORDER BY idx`, book.id);
+  let selectedRows = chapterRows;
+  if (sampleOnly && chapterRows.length > 12) {
+    const picks = new Set();
+    for (let i = 0; i < 12; i++) picks.add(Math.round((i * (chapterRows.length - 1)) / 11));
+    selectedRows = [...picks].sort((a, b) => a - b).map((index) => chapterRows[index]);
+  }
+  const packKeys = [...new Set(selectedRows.map((row) => row.pack_key))];
+  const packs = new Map();
+  for (const key of packKeys) {
+    const object = await readContentObject(env, key);
+    if (!object) throw new Error(`正文包缺失：${key}`);
+    packs.set(key, JSON.parse(await gunzipToText(object.body)));
+  }
+  return selectedRows.map((row) => ({
+    title: row.title,
+    content: packs.get(row.pack_key)?.[row.pack_index]?.content || "",
+  }));
+}
+
+async function deleteExistingBook(env, book, reason) {
+  const objects = await all(env, `SELECT object_key AS key FROM content_objects WHERE book_id=?`, book.id)
+    .catch(() => []);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM chapters WHERE book_id=?").bind(book.id),
+    env.DB.prepare("DELETE FROM book_shelf_protection WHERE book_id=?").bind(book.id),
+    env.DB.prepare("DELETE FROM books WHERE id=?").bind(book.id),
+  ]).catch(() => {});
+  if (objects.length) await deleteContentObjects(env, objects.map((row) => row.key)).catch(() => {});
+  if (book.source_id) {
+    await recordSyncItem(env, {
+      sourceType: book.source_type,
+      sourceId: book.source_id,
+    }, "deleted", null, reason).catch(() => {});
+  }
+}
+
+async function cleanupOneExistingBook(env) {
   const book = await first(env, `SELECT books.*,
       COALESCE((SELECT protect_count FROM book_shelf_protection WHERE book_id=books.id),0) AS shelf_protect_count
     FROM books
-    WHERE simplified_at IS NULL AND simplified_failed_at IS NULL
+    WHERE (simplified_at IS NULL AND simplified_failed_at IS NULL)
+       OR (vernacular_checked_at IS NULL AND vernacular_failed_at IS NULL)
     ORDER BY created_at ASC LIMIT 1`).catch(() => null);
   if (!book) return null;
+  const protectedBook = Number(book.shelf_protect_count || 0) > 0;
   try {
-    const chapterRows = await all(env, `SELECT idx,title,pack_key,pack_index
-      FROM chapters WHERE book_id=? ORDER BY idx`, book.id);
-    const packKeys = [...new Set(chapterRows.map((row) => row.pack_key))];
-    const packs = new Map();
-    for (const key of packKeys) {
-      const object = await readContentObject(env, key);
-      if (!object) throw new Error(`正文包缺失：${key}`);
-      packs.set(key, JSON.parse(await gunzipToText(object.body)));
+    const needsSimplified = !book.simplified_at && !book.simplified_failed_at;
+    const chapters = await readBookChapters(env, book, { sampleOnly: !needsSimplified });
+    if (!needsSimplified) {
+      const assessment = assessModernVernacular({ chapters });
+      if (assessment.ok) {
+        await run(env, "UPDATE books SET vernacular_checked_at=?, vernacular_failed_at=NULL WHERE id=?",
+          new Date().toISOString(), book.id).catch(() => {});
+        return { status: "vernacular-ok", bookId: book.id, title: book.title, metrics: assessment.metrics };
+      }
+      if (protectedBook) {
+        await run(env, "UPDATE books SET published=1, vernacular_failed_at=? WHERE id=?",
+          new Date().toISOString(), book.id).catch(() => {});
+        return { status: "protected-kept", bookId: book.id, title: book.title, reason: assessment.reason, metrics: assessment.metrics };
+      }
+      await deleteExistingBook(env, book, assessment.reason);
+      return { status: "deleted", bookId: book.id, title: book.title, reason: assessment.reason, metrics: assessment.metrics };
     }
-    const chapters = chapterRows.map((row) => ({
-      title: row.title,
-      content: packs.get(row.pack_key)?.[row.pack_index]?.content || "",
-    }));
+
     const imported = await importBook(env, {
       id: book.id,
       title: book.title,
@@ -340,37 +400,60 @@ async function convertOneExistingBook(env) {
       qualityLabel: book.quality_label,
       curatedClassic: book.source_type === "wikisource",
       chapters,
-    }, { force: true, skipCoverFetch: true });
-    if (imported.status === "skipped" && imported.reason === "shelf-protected-traditional") {
-      await run(env, "UPDATE books SET published=1, simplified_failed_at=? WHERE id=?",
+    }, { force: true, skipCoverFetch: true, requireModernVernacular: true });
+    if (imported.status === "skipped" && /^shelf-protected-/.test(imported.reason || "")) {
+      const column = imported.reason === "shelf-protected-classical" ? "vernacular_failed_at" : "simplified_failed_at";
+      await run(env, `UPDATE books SET published=1, ${column}=? WHERE id=?`,
         new Date().toISOString(), book.id).catch(() => {});
       return { status: "protected-kept", bookId: book.id, title: book.title, reason: imported.reason };
     }
     return { status: "converted", bookId: book.id, title: imported.title };
   } catch (error) {
     if (error instanceof SkipBookError) {
-      if (Number(book.shelf_protect_count || 0) > 0) {
-        await run(env, "UPDATE books SET published=1, simplified_failed_at=? WHERE id=?",
+      if (protectedBook) {
+        const column = /古文|文言|半文半白|现代白话/.test(error.message) ? "vernacular_failed_at" : "simplified_failed_at";
+        await run(env, `UPDATE books SET published=1, ${column}=? WHERE id=?`,
           new Date().toISOString(), book.id).catch(() => {});
         return { status: "protected-kept", bookId: book.id, title: book.title, reason: error.message };
       }
-      const objects = await all(env, `SELECT object_key AS key FROM content_objects WHERE book_id=?`, book.id)
-        .catch(() => []);
-      await env.DB.batch([
-        env.DB.prepare("DELETE FROM chapters WHERE book_id=?").bind(book.id),
-        env.DB.prepare("DELETE FROM books WHERE id=?").bind(book.id),
-      ]).catch(() => {});
-      if (objects.length) await deleteContentObjects(env, objects.map((row) => row.key)).catch(() => {});
-      if (book.source_id) {
-        await recordSyncItem(env, {
-          sourceType: book.source_type,
-          sourceId: book.source_id,
-        }, "skipped", null, error.message).catch(() => {});
-      }
+      await deleteExistingBook(env, book, error.message);
       return { status: "deleted", bookId: book.id, title: book.title, reason: error.message };
     }
     return { status: "error", bookId: book.id, title: book.title, reason: String(error?.message || error) };
   }
+}
+
+export async function cleanupExistingBooks(env, limit = 8) {
+  const results = [];
+  for (let i = 0; i < limit; i++) {
+    const result = await cleanupOneExistingBook(env);
+    if (!result) break;
+    results.push(result);
+    if (result.status === "error") break;
+  }
+  return results;
+}
+
+export async function seedOriginalBooks(env) {
+  const results = [];
+  for (const book of ORIGINAL_BOOKS) {
+    const deleted = await first(env, `SELECT status FROM sync_items WHERE source_type=? AND source_id=?`,
+      book.sourceType || "original", String(book.sourceId)).catch(() => null);
+    if (deleted?.status === "deleted") {
+      results.push({ status: "skipped", reason: "deleted", title: book.title });
+      continue;
+    }
+    try {
+      const imported = await importBook(env, book, {
+        skipCoverFetch: true,
+        requireModernVernacular: true,
+      });
+      results.push({ status: imported.status, bookId: imported.bookId, title: imported.title || book.title, reason: imported.reason || "" });
+    } catch (error) {
+      results.push({ status: "error", title: book.title, reason: String(error?.message || error) });
+    }
+  }
+  return results;
 }
 
 export async function syncSources(env, options = {}) {
@@ -428,7 +511,9 @@ export async function syncSources(env, options = {}) {
     return summary;
   }
 
-  summary.existingConversion = await convertOneExistingBook(env);
+  summary.existingCleanup = await cleanupExistingBooks(env, 8);
+  summary.existingConversion = summary.existingCleanup[0] || null;
+  summary.originalSeed = await seedOriginalBooks(env);
 
   // One bulk state query for the whole batch.
   const stateByKey = new Map();
@@ -503,7 +588,7 @@ export async function syncSources(env, options = {}) {
           if (!shelfProtected && !quality.ok) throw new SkipBookError(quality.reason);
           // Remote covers cost another external subrequest; generated covers
           // are used instead. Embedded EPUB covers are still retained.
-          const imported = await importBook(env, bookData, { fetchImpl, skipCoverFetch: true });
+          const imported = await importBook(env, bookData, { fetchImpl, skipCoverFetch: true, requireModernVernacular: true });
           if (imported.status === "skipped") result.skipped++;
           else {
             result[imported.status]++;

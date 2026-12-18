@@ -10,7 +10,7 @@
   "private": true,
   "scripts": {
     "books": "node scripts/books.mjs",
-    "check": "node --check src/categories.js && node --check src/index.js && node --check src/ui.js && node --check src/text.js && node --check src/sources.js && node --check src/manual-sync.js && node --check src/storage.js && node --check src/simplified.js && node --check src/quality.js && node --check src/auth.js && node --check src/shelf-protection.js && node --check scripts/books.mjs && node --check scripts/sync-sources.mjs && node --test",
+    "check": "node --check src/categories.js && node --check src/index.js && node --check src/ui.js && node --check src/text.js && node --check src/sources.js && node --check src/manual-sync.js && node --check src/storage.js && node --check src/simplified.js && node --check src/vernacular.js && node --check src/quality.js && node --check src/auth.js && node --check src/shelf-protection.js && node --check scripts/books.mjs && node --check scripts/sync-sources.mjs && node --test",
     "db:migrate:local": "wrangler d1 migrations apply novel-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply novel-db --remote",
     "deploy": "wrangler deploy",
@@ -18,6 +18,8 @@
     "import": "node scripts/books.mjs import",
     "seed:demo": "node scripts/books.mjs seed-demo",
     "sync:sources": "node scripts/sync-sources.mjs",
+    "build:original": "node scripts/build-original-books.mjs",
+    "seed:original": "node scripts/books.mjs seed-original",
     "test": "node --test",
     "deploy:cf": "npm run db:migrate:remote && wrangler deploy"
   },

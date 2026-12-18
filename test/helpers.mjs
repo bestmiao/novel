@@ -46,12 +46,16 @@ function makeZip(files) {
   return Buffer.concat([...chunks, centralBuffer, end]);
 }
 
-export function makeEpub() {
+export function makeEpub(options = {}) {
+  const title = options.title || "测试小说";
+  const author = options.author || "测试作者";
+  const chapter1 = options.chapter1 || "这是原创测试正文。".repeat(20);
+  const chapter2 = options.chapter2 || "人物继续向前走去。".repeat(20);
   return makeZip({
     "mimetype": "application/epub+zip",
     "META-INF/container.xml": `<?xml version="1.0"?><container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>`,
     "OEBPS/content.opf": `<?xml version="1.0"?><package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-      <dc:title>测试小说</dc:title><dc:creator>测试作者</dc:creator><dc:description>原创测试简介</dc:description>
+      <dc:title>${title}</dc:title><dc:creator>${author}</dc:creator><dc:description>原创测试简介</dc:description>
       <dc:language>zh</dc:language><dc:subject>官场</dc:subject><meta name="cover" content="cover"/></metadata>
       <manifest>
         <item id="cover" href="cover.jpg" media-type="image/jpeg" properties="cover-image"/>
@@ -59,7 +63,7 @@ export function makeEpub() {
         <item id="c2" href="c2.xhtml" media-type="application/xhtml+xml"/>
       </manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>`,
     "OEBPS/cover.jpg": Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
-    "OEBPS/c1.xhtml": `<html><head><title>第一章</title></head><body><h1>第一章 起点</h1><p>${"这是原创测试正文。".repeat(20)}</p></body></html>`,
-    "OEBPS/c2.xhtml": `<html><head><title>第二章</title></head><body><h1>第二章 远行</h1><p>${"人物继续向前走去。".repeat(20)}</p></body></html>`,
+    "OEBPS/c1.xhtml": `<html><head><title>第一章</title></head><body><h1>第一章 起点</h1><p>${chapter1}</p></body></html>`,
+    "OEBPS/c2.xhtml": `<html><head><title>第二章</title></head><body><h1>第二章 远行</h1><p>${chapter2}</p></body></html>`,
   });
 }

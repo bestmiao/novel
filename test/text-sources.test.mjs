@@ -41,9 +41,13 @@ test("本地脚本解析 TXT/EPUB", async () => {
 test("书源配置只允许公开/授权类型", () => {
   const defaults = parseSourcesConfig("");
   assert.equal(defaults[0].type, "wikisource");
-  assert.ok(defaults.some((source) => source.type === "unglue"));
-  assert.ok(defaults.some((source) => source.type === "open-library"));
-  assert.ok(defaults.length >= 12);
+  assert.ok(defaults.every((source) => ["wikisource", "gutenberg", "internet-archive"].includes(source.type)));
+  assert.ok(defaults.length >= 4);
+  const works = defaults[0].works.map((work) => work.displayTitle);
+  for (const title of ["骆驼祥子", "四世同堂", "阿Q正传", "伤逝", "沉沦"]) assert.ok(works.includes(title), title);
+  for (const title of ["官场现形记", "二十年目睹之怪现状", "红楼梦", "金瓶梅", "肉蒲团", "儒林外史"]) {
+    assert.equal(works.includes(title), false, title);
+  }
   assert.throws(() => parseSourcesConfig('[{"type":"pirate-site"}]'), /只允许公开\/授权来源/);
 });
 
@@ -96,23 +100,23 @@ test("中文维基文库按子页批量导入并清理 wikitext", async () => {
   const fetchImpl = async (url) => {
     const href = decodeURIComponent(String(url));
     if (href.includes("list=allpages")) {
-      return Response.json({ query: { allpages: [{ title: "官場現形記/02" }, { title: "官場現形記/01" }] } });
+      return Response.json({ query: { allpages: [{ title: "駱駝祥子/02" }, { title: "駱駝祥子/01" }] } });
     }
     return Response.json({ query: { pages: [
-      { title: "官場現形記/01", revisions: [{ slots: { main: { content: `{{Novel|[[../]]|第一回 测试||02|回}}{{gap}}${"官场正文。".repeat(30)}` } } }] },
-      { title: "官場現形記/02", revisions: [{ slots: { main: { content: `{{Novel|[[../]]|第二回 测试|01||回}}{{gap}}${"继续正文。".repeat(30)}` } } }] },
+      { title: "駱駝祥子/01", revisions: [{ slots: { main: { content: `{{Novel|[[../]]|第一回 测试||02|回}}{{gap}}${"都市正文。".repeat(30)}` } } }] },
+      { title: "駱駝祥子/02", revisions: [{ slots: { main: { content: `{{Novel|[[../]]|第二回 测试|01||回}}{{gap}}${"继续正文。".repeat(30)}` } } }] },
     ] } });
   };
   const source = {
     type: "wikisource",
     name: "中文维基文库",
     language: "zh",
-    works: [{ title: "官場現形記", displayTitle: "官场现形记", author: "李宝嘉", category: "官场" }],
+    works: [{ title: "駱駝祥子", displayTitle: "骆驼祥子", author: "老舍", category: "都市" }],
   };
   const { candidates } = await listCandidates(source, "0", fetchImpl);
   const book = await downloadCandidate(candidates[0], source, fetchImpl);
-  assert.equal(book.title, "官场现形记");
-  assert.equal(book.category, "官场");
+  assert.equal(book.title, "骆驼祥子");
+  assert.equal(book.category, "都市");
   assert.deepEqual(book.chapters.map((chapter) => chapter.title), ["第一回 测试", "第二回 测试"]);
 });
 

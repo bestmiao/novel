@@ -55,6 +55,9 @@ async function seed(env) {
   });
 }
 
+const MODERN_TEXT = "他推开门，看见她还坐在沙发上，手机放在茶几边。她抬起头笑了笑，说自己一直在等他回来，问他今天加班到这么晚有没有吃饭。他把外套挂好，坐到她身边，说自己已经在公司吃过了，又问她明天要不要一起去看电影。她想了想，说如果不下雨就去，还说想先去买一杯咖啡。两个人聊了一会儿，他忽然觉得这样的日子其实很好，没有什么大事，就是每天回来能看见她。";
+const CLASSICAL_TEXT = "且说那一日，老爷坐在堂上，命小人去请相公。相公闻言，遂起身整衣，曰：吾今往矣。娘子在帘内听得此语，心中暗想：此事若成，妾身亦无怨矣。只见门外有人禀道：大人到了。老爷乃命左右退下，谓相公曰：尔且坐下，待我细细问来。";
+
 test("导入正文 gzip 压缩并可通过 Worker API 阅读", async (t) => {
   const env = tempEnv(t);
   const longChapter = "这是用于验证压缩存储的原创正文。".repeat(500);
@@ -147,7 +150,7 @@ test("导入正文 gzip 压缩并可通过 Worker API 阅读", async (t) => {
 
 test("公开书源定时同步去重：Gutenberg + Standard Ebooks + IA", async (t) => {
   const env = tempEnv(t);
-  const epub = makeEpub();
+  const epub = makeEpub({ title: "Standard Public Book", author: "Classic Author", chapter1: MODERN_TEXT.repeat(3), chapter2: MODERN_TEXT.repeat(3) });
   const fetchImpl = async (url) => {
     const href = String(url);
     if (href.includes("gutendex.com/books")) {
@@ -186,10 +189,10 @@ test("公开书源定时同步去重：Gutenberg + Standard Ebooks + IA", async 
       });
     }
     if (href.includes("archive.org/download/public-book")) {
-      return new Response(`第一章 公共领域\n${"这是公共领域测试正文。".repeat(30)}`);
+      return new Response(`第一章 公共领域\n${MODERN_TEXT.repeat(3)}`);
     }
     if (href.includes("example.com/gutenberg.txt")) {
-      return new Response(`Chapter 1 Beginning\n${"Public domain chapter text. ".repeat(30)}`);
+      return new Response(`第一章 开始\n${MODERN_TEXT.repeat(3)}`);
     }
     throw new Error(`unexpected fetch ${href}`);
   };
@@ -201,6 +204,7 @@ test("公开书源定时同步去重：Gutenberg + Standard Ebooks + IA", async 
   ];
   const first = await syncSources(env, { sources, fetchImpl });
   assert.deepEqual(first.sources.map((s) => s.imported), [1, 1, 1]);
+  assert.equal(first.originalSeed.filter((item) => item.status === "imported").length, 5);
   assert.deepEqual(first.sources.map((s) => s.errors), [0, 0, 0]);
 
   const second = await syncSources(env, { sources, fetchImpl });
@@ -208,7 +212,7 @@ test("公开书源定时同步去重：Gutenberg + Standard Ebooks + IA", async 
   assert.deepEqual(second.sources.map((s) => s.skipped), [1, 1, 1]);
 
   const rows = (await env.DB.prepare("SELECT title,source_name,license,chapter_count FROM books ORDER BY title").all()).results;
-  assert.equal(rows.length, 3);
+  assert.equal(rows.length, 8); // 3 本公开书源 + 5 本原创种子
   assert.ok(rows.every((row) => row.chapter_count > 0 && row.license));
 });
 
@@ -351,49 +355,49 @@ test("候选失败也受每源下载尝试上限保护", async (t) => {
 test("繁体书导入统一转简体，存量繁体书同步时迁移", async (t) => {
   const env = tempEnv(t);
   const imported = await importBook(env, {
-    title: "官場現形記",
-    author: "李寶嘉",
-    category: "官场",
-    intro: "寫官場鑽營與吏治腐敗，頭髮乾淨，麵條裡面。",
+    title: "駱駝祥子",
+    author: "老舍",
+    category: "都市",
+    intro: "寫北平車夫的生活，頭髮乾淨，麵條裡面。",
     sourceType: "wikisource",
-    sourceId: "zh:官場現形記",
+    sourceId: "zh:駱駝祥子",
     sourceName: "中文維基文庫",
     license: "公共領域",
-    chapters: [{ title: "第一回 楔子，發展經濟", content: "皇后後面，隻身一人來到臺灣，發展經濟，頭髮乾淨。".repeat(10) }],
-  });
-  assert.equal(imported.title, "官场现形记");
+    chapters: [{ title: "第一章 發展經濟", content: "他來到臺灣以後，頭髮乾淨，麵條裡面放了雞蛋。他每天早上起來拉車，晚上回到院子裡，看見大家都已經睡了，心裡想著明天還要繼續努力。他的車是新的，他的鞋也是新的。".repeat(10) }],
+  }, { requireModernVernacular: true });
+  assert.equal(imported.title, "骆驼祥子");
   const detail = await (await fetchAuthed(env, new Request(`https://novel.test/api/books/${imported.bookId}`), env, {})).json();
-  assert.equal(detail.book.author, "李宝嘉");
-  assert.match(detail.book.intro, /写官场钻营与吏治腐败，头发干净，面条里面/);
-  assert.doesNotMatch(JSON.stringify(detail.book), /官場|現形|寶嘉|鑽營|腐敗|頭髮|乾淨|麵條|裡面|維基|領域/);
+  assert.equal(detail.book.author, "老舍");
+  assert.match(detail.book.intro, /写北平车夫的生活，头发干净，面条里面/);
+  assert.doesNotMatch(JSON.stringify(detail.book), /駱駝|頭髮|乾淨|麵條|裡面|維基|領域/);
   const chapter = await (await fetchAuthed(env,
     new Request(`https://novel.test/api/books/${imported.bookId}/chapters/0`), { waitUntil() {} },
   )).json();
   assert.match(chapter.chapter.title, /发展经济/);
-  assert.match(chapter.chapter.content, /皇后后面，只身一人来到台湾，发展经济，头发干净/);
-  assert.doesNotMatch(chapter.chapter.content, /後面|隻身|臺灣|發展|經濟|頭髮|乾淨/);
+  assert.match(chapter.chapter.content, /他来到台湾以后，头发干净，面条里面放了鸡蛋/);
+  assert.doesNotMatch(chapter.chapter.content, /來到|臺灣|頭髮|乾淨|麵條|裡面/);
 
   // 模拟线上旧版已导入的繁体书：simplified_at 为空，下一次同步先迁移。
   const legacy = await importBook(env, {
-    title: "海上花列傳",
-    author: "韓邦慶",
-    category: "都市",
-    intro: "寫晚清上海都市人情。",
+    title: "傷逝",
+    author: "魯迅",
+    category: "言情",
+    intro: "寫涓生與子君的愛情。",
     sourceType: "wikisource",
-    sourceId: "zh:海上花列傳",
-    chapters: [{ title: "第一回", content: "上海租界裡面，頭髮乾淨。".repeat(10) }],
+    sourceId: "zh:傷逝",
+    chapters: [{ title: "第一章", content: "如果我能夠，我要寫下我的悔恨和悲哀，為子君，為自己。她站在窗前看著我，頭髮乾淨，眼睛裡面有淚。我們曾經以為只要相愛就能夠走下去，可是後來才知道，生活裡面還有許多事情，不是我們想像的那樣簡單。".repeat(6) }],
   }, { convertSimplified: false });
   const summary = await syncSources(env, { sources: [], fetchImpl: async () => { throw new Error("不应 fetch"); } });
   assert.equal(summary.existingConversion.status, "converted");
-  assert.equal(summary.existingConversion.title, "海上花列传");
+  assert.equal(summary.existingConversion.title, "伤逝");
   const legacyDetail = await (await fetchAuthed(env, new Request(`https://novel.test/api/books/${legacy.bookId}`), env, {})).json();
-  assert.equal(legacyDetail.book.title, "海上花列传");
-  assert.equal(legacyDetail.book.author, "韩邦庆");
+  assert.equal(legacyDetail.book.title, "伤逝");
+  assert.equal(legacyDetail.book.author, "鲁迅");
   const legacyChapter = await (await fetchAuthed(env,
     new Request(`https://novel.test/api/books/${legacy.bookId}/chapters/0`), { waitUntil() {} },
   )).json();
-  assert.match(legacyChapter.chapter.content, /里面，头发干净/);
-  assert.doesNotMatch(legacyChapter.chapter.content, /裡面|頭髮|乾淨/);
+  assert.match(legacyChapter.chapter.content, /如果我能够，我要写下我的悔恨和悲哀/);
+  assert.doesNotMatch(legacyChapter.chapter.content, /能夠|寫下|頭髮|乾淨|裡面/);
 });
 
 test("全站访问密码门保护页面和 API，手动更新密码独立", async (t) => {
@@ -448,7 +452,7 @@ test("全站访问密码门保护页面和 API，手动更新密码独立", asyn
   assert.equal(tooShort.status, 503);
 });
 
-test("高分/高热度门槛与公共领域成人经典", async (t) => {
+test("高分/高热度门槛与现代白话精选", async (t) => {
   const { assessQuality } = await import("../src/quality.js");
   const { DEFAULT_SOURCES } = await import("../src/sources.js");
   assert.equal(assessQuality({ rating: 4.0, ratingCount: 50 }).ok, true);
@@ -460,11 +464,13 @@ test("高分/高热度门槛与公共领域成人经典", async (t) => {
   assert.equal(assessQuality({}).ok, false);
   assert.equal(assessQuality({ curatedClassic: true }).ok, true);
   const works = DEFAULT_SOURCES[0].works.map((work) => work.displayTitle);
-  for (const title of ["金瓶梅", "肉蒲团", "弁而钗", "宜春香质", "灯草和尚", "姑妄言", "隔帘花影", "续金瓶梅"]) {
+  for (const title of ["骆驼祥子", "四世同堂", "阿Q正传", "伤逝", "沉沦"]) {
     assert.ok(works.includes(title), title);
   }
-  assert.ok(DEFAULT_SOURCES[0].works.filter((work) => work.qualityLabel === "公共领域成人经典")
-    .every((work) => work.category === "言情"));
+  for (const title of ["金瓶梅", "肉蒲团", "弁而钗", "宜春香质", "灯草和尚", "姑妄言", "隔帘花影", "续金瓶梅", "红楼梦", "官场现形记"]) {
+    assert.equal(works.includes(title), false, title);
+  }
+  assert.ok(DEFAULT_SOURCES.every((source) => source.type !== "standard-ebooks" && source.type !== "unglue" && source.type !== "open-library"));
 });
 
 test("加入书架的书受保护：低分下架、繁转简失败和更新都不删除，移出后才清理", async (t) => {
@@ -555,4 +561,55 @@ test("加入书架的书受保护：低分下架、繁转简失败和更新都�
   const cleaned = await syncSources(env, { sources: [], fetchImpl: async () => { throw new Error("不应 fetch"); } });
   assert.equal(cleaned.existingConversion.status, "deleted");
   assert.equal((await fetchAuthed(env, new Request(`https://novel.test/api/books/${legacy.bookId}`), env, {})).status, 404);
+});
+
+
+test("现代白话检测拒绝古文、半文半白和英文", async () => {
+  const { assessModernVernacular } = await import("../src/vernacular.js");
+  assert.equal(assessModernVernacular(MODERN_TEXT.repeat(8)).ok, true);
+  assert.equal(assessModernVernacular(CLASSICAL_TEXT.repeat(8)).ok, false);
+  const semi = "话说那日，贾老爷坐在堂上，命小人去请王相公。相公进来，作了一个揖，说道：大人今日叫我来，不知有什么吩咐？老爷笑道：你且坐下，我有一件事要和你商量。太太在后面听见，便叫丫头出来倒茶。相公接过茶来，慢慢地喝着，心里想道：这件事若办成了，我也算对得起老爷了。".repeat(8);
+  assert.equal(assessModernVernacular(semi).ok, false);
+  assert.equal(assessModernVernacular("This is a modern English novel. ".repeat(100)).ok, false);
+});
+
+test("同步清理存量古文书，受书架保护的保留", async (t) => {
+  const env = tempEnv(t);
+  const classical = await importBook(env, {
+    title: "旧古文书",
+    author: "旧作者",
+    category: "言情",
+    sourceType: "wikisource",
+    sourceId: "zh:旧古文书",
+    chapters: [{ title: "第一回", content: CLASSICAL_TEXT.repeat(8) }],
+  }, { convertSimplified: false });
+  const protectedBook = await importBook(env, {
+    title: "受保护古文书",
+    author: "旧作者",
+    category: "言情",
+    sourceType: "wikisource",
+    sourceId: "zh:受保护古文书",
+    chapters: [{ title: "第一回", content: CLASSICAL_TEXT.repeat(8) }],
+  }, { convertSimplified: false });
+  await env.DB.prepare(`INSERT INTO book_shelf_protection (book_id, protect_count, updated_at)
+    VALUES (?, 1, ?)`).bind(protectedBook.bookId, new Date().toISOString()).run();
+
+  const summary = await syncSources(env, { sources: [], fetchImpl: async () => { throw new Error("不应 fetch"); } });
+  assert.ok(summary.existingCleanup.some((item) => item.bookId === classical.bookId && item.status === "deleted"));
+  assert.ok(summary.existingCleanup.some((item) => item.bookId === protectedBook.bookId && item.status === "protected-kept"));
+  assert.equal((await fetchAuthed(env, new Request(`https://novel.test/api/books/${classical.bookId}`), env, {})).status, 404);
+  assert.equal((await fetchAuthed(env, new Request(`https://novel.test/api/books/${protectedBook.bookId}`), env, {})).status, 200);
+});
+
+test("原创小说五类各至少一本且每本至少20章", async () => {
+  const { default: originalBooks } = await import("../src/original-books.json", { with: { type: "json" } });
+  const { assessModernVernacular } = await import("../src/vernacular.js");
+  assert.deepEqual([...new Set(originalBooks.map((book) => book.category))].sort(),
+    ["官场", "都市", "言情", "重生", "黑道"].sort());
+  for (const book of originalBooks) {
+    assert.ok(book.chapters.length >= 20, book.title);
+    assert.equal(book.author, "林小满");
+    assert.equal(book.license, "原创");
+    assert.equal(assessModernVernacular(book).ok, true, book.title);
+  }
 });
