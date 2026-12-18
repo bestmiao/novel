@@ -5,6 +5,21 @@ import { readContentObject } from "./storage.js";
 import { CATEGORIES, normalizeCategory } from "./categories.js";
 import { clearSiteSessionCookie, handleSiteLogin, isSiteAuthenticated, renderLoginPage, sitePassword } from "./auth.js";
 import { handleShelfProtection } from "./shelf-protection.js";
+import { seedOriginalBooks } from "./sync.js";
+
+// 部署新版原创小说后，首次访问即在后台把正文同步进 D1（内容哈希相同自动跳过），
+// 不必等凌晨定时同步或手动更新。同一 isolate 十分钟内只触发一次。
+let lastOriginalSeedAt = 0;
+function maybeSeedOriginals(request, env, ctx) {
+  if (!env.DB || request.method !== "GET" || !ctx?.waitUntil) return;
+  const now = Date.now();
+  if (now - lastOriginalSeedAt < 10 * 60 * 1000) return;
+  lastOriginalSeedAt = now;
+  ctx.waitUntil(seedOriginalBooks(env).catch((error) => {
+    lastOriginalSeedAt = 0;
+    console.error("original seed failed", error);
+  }));
+}
 
 const SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
@@ -148,6 +163,7 @@ async function handleChapter(env, ctx, bookId, indexValue) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === "/" || url.pathname === "/api/books") maybeSeedOriginals(request, env, ctx);
     if (url.pathname === "/api/site-login") {
       if (!env.DB) return json({ error: "服务尚未完成 D1 配置" }, 503, "no-store");
       return handleSiteLogin(request, env, json);
