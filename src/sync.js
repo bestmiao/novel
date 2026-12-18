@@ -2,6 +2,7 @@ import { countWords, gunzipToText, gzipText, makeBookId, packChapters, sha256Hex
 import { downloadCandidate, fetchLimited, listCandidates, normalizeSource, parseSourcesConfig, SkipBookError, sourceKey } from "./sources.js";
 import { deleteContentObjects, MAX_COVER_BYTES, putContentObject, readContentObject } from "./storage.js";
 import { convertBookToSimplified } from "./simplified.js";
+import { assessQuality, normalizeQuality, qualityLabel } from "./quality.js";
 import { resolveCategory } from "./categories.js";
 
 const COLORS = ["#0f766e", "#7c3f21", "#274c77", "#9a3412", "#365314", "#6d28d9", "#9f1239", "#155e75"];
@@ -139,15 +140,17 @@ export async function importBook(env, inputInput, options = {}) {
   const statements = [
     env.DB.prepare(`INSERT INTO books (
       id,title,author,category,audience,intro,status,cover_key,cover_type,color,word_count,chapter_count,views,published,
-      source_type,source_id,source_name,source_url,license,content_hash,created_at,updated_at,simplified_at
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      source_type,source_id,source_name,source_url,license,content_hash,created_at,updated_at,simplified_at,rating,rating_count,popularity,quality_source,quality_label
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET
       title=excluded.title, author=excluded.author, category=excluded.category, audience=excluded.audience, intro=excluded.intro,
       status=excluded.status, cover_key=excluded.cover_key, cover_type=excluded.cover_type, color=excluded.color,
       word_count=excluded.word_count, chapter_count=excluded.chapter_count, published=excluded.published,
       source_type=excluded.source_type, source_id=excluded.source_id, source_name=excluded.source_name,
       source_url=excluded.source_url, license=excluded.license, content_hash=excluded.content_hash,
-      updated_at=excluded.updated_at, simplified_at=excluded.simplified_at`).bind(
+      updated_at=excluded.updated_at, simplified_at=excluded.simplified_at,
+      rating=excluded.rating, rating_count=excluded.rating_count, popularity=excluded.popularity,
+      quality_source=excluded.quality_source, quality_label=excluded.quality_label`).bind(
       bookId,
       title,
       author,
@@ -171,6 +174,11 @@ export async function importBook(env, inputInput, options = {}) {
       existing?.created_at || now,
       now,
       options.convertSimplified === false ? null : now,
+      normalizeQuality(input).rating,
+      normalizeQuality(input).ratingCount,
+      normalizeQuality(input).popularity,
+      normalizeQuality(input).qualitySource,
+      qualityLabel(input) || null,
     ),
     env.DB.prepare("DELETE FROM chapters WHERE book_id=?").bind(bookId),
   ];
@@ -298,6 +306,12 @@ async function convertOneExistingBook(env) {
       sourceName: book.source_name,
       sourceUrl: book.source_url,
       license: book.license,
+      rating: book.rating,
+      ratingCount: book.rating_count,
+      popularity: book.popularity,
+      qualitySource: book.quality_source,
+      qualityLabel: book.quality_label,
+      curatedClassic: book.source_type === "wikisource",
       chapters,
     }, { force: true, skipCoverFetch: true });
     return { status: "converted", bookId: book.id, title: imported.title };
@@ -436,10 +450,19 @@ export async function syncSources(env, options = {}) {
           prefilterRecords.push(syncItemStatement(env, candidate, "skipped", null, "不属于都市、重生、官场、言情、黑道五类，已跳过"));
           continue;
         }
+        const preQuality = assessQuality(candidate);
+        const qualityKnown = candidate.curatedClassic || candidate.rating != null || candidate.popularity != null;
+        if (qualityKnown && !preQuality.ok) {
+          result.skipped++;
+          prefilterRecords.push(syncItemStatement(env, candidate, "skipped", null, preQuality.reason));
+          continue;
+        }
         result.downloadAttempts++;
         downloadAttemptsThisRun++;
         try {
           const bookData = await downloadCandidate(candidate, source, fetchImpl);
+          const quality = assessQuality(bookData);
+          if (!quality.ok) throw new SkipBookError(quality.reason);
           // Remote covers cost another external subrequest; generated covers
           // are used instead. Embedded EPUB covers are still retained.
           const imported = await importBook(env, bookData, { fetchImpl, skipCoverFetch: true });

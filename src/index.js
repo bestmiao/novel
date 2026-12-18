@@ -3,6 +3,7 @@ import { gunzipToText } from "./text.js";
 import { handleManualSync, runSyncWithLock } from "./manual-sync.js";
 import { readContentObject } from "./storage.js";
 import { CATEGORIES, normalizeCategory } from "./categories.js";
+import { clearSiteSessionCookie, handleSiteLogin, isSiteAuthenticated, renderLoginPage, sitePassword } from "./auth.js";
 
 const SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
@@ -34,6 +35,11 @@ function mapBook(row) {
     sourceName: row.source_name,
     sourceUrl: row.source_url,
     license: row.license,
+    rating: row.rating,
+    ratingCount: row.rating_count,
+    popularity: row.popularity,
+    qualitySource: row.quality_source,
+    qualityLabel: row.quality_label,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -90,7 +96,7 @@ async function handleBooks(env, url) {
   }
   const whereSql = where.join(" AND ");
   const [rows, totalRow, categoryRows] = await Promise.all([
-    all(env, `SELECT * FROM books WHERE ${whereSql} ORDER BY views DESC, updated_at DESC LIMIT ? OFFSET ?`, ...params, limit, offset),
+    all(env, `SELECT * FROM books WHERE ${whereSql} ORDER BY COALESCE(rating,0) DESC, COALESCE(popularity,0) DESC, views DESC, updated_at DESC LIMIT ? OFFSET ?`, ...params, limit, offset),
     first(env, `SELECT COUNT(*) AS total FROM books WHERE ${whereSql}`, ...params),
     all(env, `SELECT category, COUNT(*) AS count FROM books WHERE published=1 AND category IN (${CATEGORIES.map(() => "?").join(",")}) GROUP BY category`, ...CATEGORIES),
   ]);
@@ -140,6 +146,30 @@ async function handleChapter(env, ctx, bookId, indexValue) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === "/api/site-login") {
+      if (!env.DB) return json({ error: "服务尚未完成 D1 配置" }, 503, "no-store");
+      return handleSiteLogin(request, env, json);
+    }
+    if (!(await isSiteAuthenticated(request, env))) {
+      if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/cover/")) {
+        return json({ error: "请先输入访问密码" }, 401, "no-store");
+      }
+      return new Response(renderLoginPage(env.SITE_NAME || "我的书架", Boolean(sitePassword(env))), {
+        status: sitePassword(env) ? 200 : 503,
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+          "content-security-policy": "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'self'; frame-ancestors 'none'",
+          ...SECURITY_HEADERS,
+        },
+      });
+    }
+    if (url.pathname === "/api/site-logout") {
+      if (request.method !== "POST") return json({ error: "请求无效" }, 405, "no-store");
+      const response = json({ ok: true }, 200, "no-store");
+      response.headers.append("set-cookie", clearSiteSessionCookie());
+      return response;
+    }
     if (url.pathname === "/api/manual-sync") {
       if (!env.DB) return json({ error: "手动更新未启用" }, 503, "no-store");
       return handleManualSync(request, env, json);

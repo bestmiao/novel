@@ -13,11 +13,28 @@ function tempEnv(t) {
   const dir = mkdtempSync(join(tmpdir(), "novel-env-"));
   const env = createLocalEnv(dir);
   env.SITE_NAME = "我的书架";
+  env.SITE_PASSWORD = "site-test-password";
   t.after(() => {
     env.DB.close();
     rmSync(dir, { recursive: true, force: true });
   });
   return env;
+}
+
+const authCookies = new WeakMap();
+async function fetchAuthed(env, request, ctx = {}) {
+  if (!authCookies.has(env)) {
+    const login = await worker.fetch(new Request("https://novel.test/api/site-login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ password: env.SITE_PASSWORD }),
+    }), env, {});
+    assert.equal(login.status, 200);
+    authCookies.set(env, login.headers.get("set-cookie").split(";")[0]);
+  }
+  const headers = new Headers(request.headers);
+  headers.set("cookie", authCookies.get(env));
+  return worker.fetch(new Request(request, { headers }), env, ctx);
 }
 
 async function seed(env) {
@@ -63,12 +80,12 @@ test("导入正文 gzip 压缩并可通过 Worker API 阅读", async (t) => {
   assert.ok(chunkRows.max_chunk <= CONTENT_CHUNK_BYTES);
   assert.ok(chunkRows.chunks >= 3);
   assert.ok(inlineSql("INSERT INTO content_chunks VALUES (?)", [new Uint8Array(CONTENT_CHUNK_BYTES)]).length < 100000);
-  const storedCover = await worker.fetch(new Request(`https://novel.test/cover/${withCover.bookId}`), env, {});
+  const storedCover = await fetchAuthed(env, new Request(`https://novel.test/cover/${withCover.bookId}`), env, {});
   assert.equal(storedCover.headers.get("content-type"), "image/jpeg");
   assert.deepEqual(new Uint8Array(await storedCover.arrayBuffer()), coverData);
 
   const seeded = await seed(env);
-  const home = await worker.fetch(new Request("https://novel.test/"), env, {});
+  const home = await fetchAuthed(env, new Request("https://novel.test/"), env, {});
   assert.equal(home.status, 200);
   const html = await home.text();
   assert.match(html, /我的书架/);
@@ -81,7 +98,7 @@ test("导入正文 gzip 压缩并可通过 Worker API 阅读", async (t) => {
   assert.doesNotMatch(html, /女频|古代言情|现代言情|青春校园|甜宠|虐恋/);
   assert.doesNotMatch(html, /后台管理|管理员登录|上传小说/);
 
-  const list = await (await worker.fetch(new Request("https://novel.test/api/books?q=长安&category=官场"), env, {})).json();
+  const list = await (await fetchAuthed(env, new Request("https://novel.test/api/books?q=长安&category=官场"), env, {})).json();
   assert.equal(list.total, 1);
   assert.equal(list.books[0].sourceName, "原创演示");
 
@@ -91,42 +108,41 @@ test("导入正文 gzip 压缩并可通过 Worker API 阅读", async (t) => {
     category: "古代言情",
     chapters: [{ title: "第一章 锦瑟初逢", content: "上元灯会那夜，她遇见了他。".repeat(20) }],
   });
-  const listAll = await (await worker.fetch(new Request("https://novel.test/api/books"), env, {})).json();
+  const listAll = await (await fetchAuthed(env, new Request("https://novel.test/api/books"), env, {})).json();
   assert.deepEqual(listAll.categories, ["都市", "重生", "官场", "言情", "黑道"]);
   assert.deepEqual(listAll.allCategories, ["都市", "重生", "官场", "言情", "黑道"]);
   assert.equal("audience" in listAll, false);
   assert.equal("categoryGroups" in listAll, false);
   assert.ok(listAll.books.every((book) => ["都市", "重生", "官场", "言情", "黑道"].includes(book.category)));
   assert.ok(listAll.books.every((book) => !("audience" in book) && !("audienceLabel" in book)));
-  const yanqingList = await (await worker.fetch(new Request("https://novel.test/api/books?category=古代言情"), env, {})).json();
+  const yanqingList = await (await fetchAuthed(env, new Request("https://novel.test/api/books?category=古代言情"), env, {})).json();
   assert.equal(yanqingList.total, 1);
   assert.equal(yanqingList.books[0].category, "言情");
 
-  const detail = await (await worker.fetch(new Request(`https://novel.test/api/books/${seeded.bookId}`), env, {})).json();
+  const detail = await (await fetchAuthed(env, new Request(`https://novel.test/api/books/${seeded.bookId}`), env, {})).json();
   assert.equal(detail.book.license, "原创演示文本");
 
-  const chapters = await (await worker.fetch(new Request(`https://novel.test/api/books/${seeded.bookId}/chapters`), env, {})).json();
+  const chapters = await (await fetchAuthed(env, new Request(`https://novel.test/api/books/${seeded.bookId}/chapters`), env, {})).json();
   assert.equal(chapters.chapters.length, 2);
 
-  const chapter = await (await worker.fetch(
+  const chapter = await (await fetchAuthed(env,
     new Request(`https://novel.test/api/books/${seeded.bookId}/chapters/0`),
-    env,
     { waitUntil() {} },
   )).json();
   assert.match(chapter.chapter.content, /夜雨|雨从傍晚/);
   assert.equal(chapter.next.idx, 1);
 
-  const cover = await worker.fetch(new Request(`https://novel.test/cover/${seeded.bookId}`), env, {});
+  const cover = await fetchAuthed(env, new Request(`https://novel.test/cover/${seeded.bookId}`), env, {});
   assert.match(cover.headers.get("content-type"), /image\/svg\+xml/);
 
-  const health = await (await worker.fetch(new Request("https://novel.test/api/health"), env, {})).json();
+  const health = await (await fetchAuthed(env, new Request("https://novel.test/api/health"), env, {})).json();
   assert.equal(health.ok, true);
   assert.equal(health.books, 4);
   assert.ok(health.storage.bytes > 0);
   assert.ok(health.storage.chunks >= 3);
 
-  assert.equal((await worker.fetch(new Request("https://novel.test/admin"), env, {})).status, 404);
-  assert.equal((await worker.fetch(new Request("https://novel.test/api/books", { method: "POST" }), env, {})).status, 405);
+  assert.equal((await fetchAuthed(env, new Request("https://novel.test/admin"), env, {})).status, 404);
+  assert.equal((await fetchAuthed(env, new Request("https://novel.test/api/books", { method: "POST" }), env, {})).status, 405);
 });
 
 test("公开书源定时同步去重：Gutenberg + Standard Ebooks + IA", async (t) => {
@@ -134,20 +150,18 @@ test("公开书源定时同步去重：Gutenberg + Standard Ebooks + IA", async 
   const epub = makeEpub();
   const fetchImpl = async (url) => {
     const href = String(url);
-    if (href.includes("gutenberg.org/ebooks/search.opds")) {
-      return new Response(`<feed><entry><id>https://www.gutenberg.org/ebooks/123.opds</id>
-        <title>Gutenberg Public Book</title><content type="text">Public Author</content>
-        <link rel="subsection" href="/ebooks/123.opds"/></entry></feed>`);
-    }
-    if (href.endsWith("gutenberg.org/ebooks/123.opds")) {
-      return new Response(`<feed><entry><title>Gutenberg Public Book</title>
-        <author><name>Public Author</name></author><rights>Public domain in the USA.</rights>
-        <category term="Romance"/><link rel="http://opds-spec.org/acquisition" type="text/plain" href="https://example.com/gutenberg.txt"/>
-        </entry></feed>`);
+    if (href.includes("gutendex.com/books")) {
+      return Response.json({ count: 1, next: null, results: [{
+        id: 123, title: "Gutenberg Public Book", authors: [{ name: "Public Author" }],
+        summaries: ["Romance"], subjects: ["Romance"], bookshelves: [], languages: ["en"],
+        copyright: false, media_type: "Text",
+        formats: { "text/plain; charset=utf-8": "https://example.com/gutenberg.txt" },
+        download_count: 20000,
+      }] });
     }
     if (href.includes("standardebooks.org/feeds")) {
       return new Response(`<feed><entry><id>https://standardebooks.org/ebooks/test</id><title>Standard Public Book</title>
-        <author><name>Classic Author</name></author><summary>Public domain.</summary><category>Urban fiction</category>
+        <author><name>Classic Author</name></author><summary>Public domain.</summary><category>Urban fiction</category><opds:rating average="4.5" count="100"/>
         <link rel="enclosure" type="application/epub+zip" href="https://standardebooks.org/downloads/test.epub"/>
         </entry></feed>`, { headers: { "content-type": "application/atom+xml" } });
     }
@@ -162,6 +176,7 @@ test("公开书源定时同步去重：Gutenberg + Standard Ebooks + IA", async 
         creator: "Archive Author",
         rights: "Public Domain",
         subject: ["Political fiction"],
+        downloads: 20000,
       }] } });
     }
     if (href.includes("archive.org/metadata/public-book")) {
@@ -215,19 +230,19 @@ test("同名同作者不同来源不重复导入", async (t) => {
 test("手动更新按钮与密码保护同步接口", async (t) => {
   const env = tempEnv(t);
   env.BOOK_SOURCES_JSON = "[]";
-  const home = await (await worker.fetch(new Request("https://novel.test/"), env, {})).text();
+  const home = await (await fetchAuthed(env, new Request("https://novel.test/"), env, {})).text();
   assert.match(home, /data-manual-sync/);
   assert.match(home, /手动更新/);
   assert.match(home, /id="manualSyncPassword" type="password"/);
   assert.doesNotMatch(home, /后台管理|管理员登录/);
 
-  const post = (password) => worker.fetch(new Request("https://novel.test/api/manual-sync", {
+  const post = (password) => fetchAuthed(env, new Request("https://novel.test/api/manual-sync", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ password }),
   }), env, {});
 
-  assert.equal((await worker.fetch(new Request("https://novel.test/api/manual-sync"), env, {})).status, 405);
+  assert.equal((await fetchAuthed(env, new Request("https://novel.test/api/manual-sync"), env, {})).status, 405);
   assert.equal((await post("anything")).status, 503);
 
   const password = crypto.randomUUID();
@@ -260,7 +275,7 @@ test("14 个书源分批轮转且 fetch 不超过子请求预算", async (t) => 
       const n = feed[1];
       return new Response(`<feed><entry><id>https://example.com/book-${n}</id>
         <title>轮转测试书 ${n}</title><author><name>作者 ${n}</name></author>
-        <summary>都市故事</summary><category>Urban fiction</category>
+        <summary>都市故事</summary><category>Urban fiction</category><opds:rating average="4.5" count="100"/>
         <link rel="enclosure" type="application/epub+zip" href="https://example.com/book-${n}.epub"/>
         </entry></feed>`, { headers: { "content-type": "application/atom+xml" } });
     }
@@ -313,7 +328,7 @@ test("候选失败也受每源下载尝试上限保护", async (t) => {
     if (href.includes("feed.xml")) {
       const entries = Array.from({ length: 10 }, (_, i) => `<entry>
         <id>https://example.com/bad-${i}</id><title>坏书 ${i}</title>
-        <author><name>作者 ${i}</name></author><category>Urban fiction</category>
+        <author><name>作者 ${i}</name></author><category>Urban fiction</category><opds:rating average="4.5" count="100"/>
         <link rel="enclosure" type="application/epub+zip" href="https://example.com/bad-${i}.epub"/>
       </entry>`).join("");
       return new Response(`<feed>${entries}</feed>`);
@@ -347,12 +362,12 @@ test("繁体书导入统一转简体，存量繁体书同步时迁移", async (t
     chapters: [{ title: "第一回 楔子，發展經濟", content: "皇后後面，隻身一人來到臺灣，發展經濟，頭髮乾淨。".repeat(10) }],
   });
   assert.equal(imported.title, "官场现形记");
-  const detail = await (await worker.fetch(new Request(`https://novel.test/api/books/${imported.bookId}`), env, {})).json();
+  const detail = await (await fetchAuthed(env, new Request(`https://novel.test/api/books/${imported.bookId}`), env, {})).json();
   assert.equal(detail.book.author, "李宝嘉");
   assert.match(detail.book.intro, /写官场钻营与吏治腐败，头发干净，面条里面/);
   assert.doesNotMatch(JSON.stringify(detail.book), /官場|現形|寶嘉|鑽營|腐敗|頭髮|乾淨|麵條|裡面|維基|領域/);
-  const chapter = await (await worker.fetch(
-    new Request(`https://novel.test/api/books/${imported.bookId}/chapters/0`), env, { waitUntil() {} },
+  const chapter = await (await fetchAuthed(env,
+    new Request(`https://novel.test/api/books/${imported.bookId}/chapters/0`), { waitUntil() {} },
   )).json();
   assert.match(chapter.chapter.title, /发展经济/);
   assert.match(chapter.chapter.content, /皇后后面，只身一人来到台湾，发展经济，头发干净/);
@@ -371,12 +386,69 @@ test("繁体书导入统一转简体，存量繁体书同步时迁移", async (t
   const summary = await syncSources(env, { sources: [], fetchImpl: async () => { throw new Error("不应 fetch"); } });
   assert.equal(summary.existingConversion.status, "converted");
   assert.equal(summary.existingConversion.title, "海上花列传");
-  const legacyDetail = await (await worker.fetch(new Request(`https://novel.test/api/books/${legacy.bookId}`), env, {})).json();
+  const legacyDetail = await (await fetchAuthed(env, new Request(`https://novel.test/api/books/${legacy.bookId}`), env, {})).json();
   assert.equal(legacyDetail.book.title, "海上花列传");
   assert.equal(legacyDetail.book.author, "韩邦庆");
-  const legacyChapter = await (await worker.fetch(
-    new Request(`https://novel.test/api/books/${legacy.bookId}/chapters/0`), env, { waitUntil() {} },
+  const legacyChapter = await (await fetchAuthed(env,
+    new Request(`https://novel.test/api/books/${legacy.bookId}/chapters/0`), { waitUntil() {} },
   )).json();
   assert.match(legacyChapter.chapter.content, /里面，头发干净/);
   assert.doesNotMatch(legacyChapter.chapter.content, /裡面|頭髮|乾淨/);
+});
+
+test("全站访问密码门保护页面和 API，手动更新密码独立", async (t) => {
+  const env = tempEnv(t);
+  env.MANUAL_SYNC_PASSWORD = "manual-test-password";
+  const page = await worker.fetch(new Request("https://novel.test/"), env, {});
+  assert.equal(page.status, 200);
+  const loginHtml = await page.text();
+  assert.match(loginHtml, /访问密码/);
+  assert.doesNotMatch(loginHtml, /热门推荐|data-manual-sync/);
+  assert.equal((await worker.fetch(new Request("https://novel.test/api/books"), env, {})).status, 401);
+  assert.equal((await worker.fetch(new Request("https://novel.test/api/health"), env, {})).status, 401);
+  assert.equal((await worker.fetch(new Request("https://novel.test/cover/x"), env, {})).status, 401);
+  assert.equal((await worker.fetch(new Request("https://novel.test/api/manual-sync", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ password: env.MANUAL_SYNC_PASSWORD }),
+  }), env, {})).status, 401);
+
+  const wrong = await worker.fetch(new Request("https://novel.test/api/site-login", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ password: "wrong-password" }),
+  }), env, {});
+  assert.equal(wrong.status, 401);
+
+  const login = await worker.fetch(new Request("https://novel.test/api/site-login", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ password: env.SITE_PASSWORD }),
+  }), env, {});
+  assert.equal(login.status, 200);
+  const cookie = login.headers.get("set-cookie");
+  assert.match(cookie, /HttpOnly/);
+  assert.match(cookie, /Secure/);
+  assert.match(cookie, /SameSite=Lax/);
+  assert.match(cookie, /Max-Age=604800/);
+  const authed = await worker.fetch(new Request("https://novel.test/api/books", {
+    headers: { cookie: cookie.split(";")[0] },
+  }), env, {});
+  assert.equal(authed.status, 200);
+});
+
+test("高分/高热度门槛与公共领域成人经典", async (t) => {
+  const { assessQuality } = await import("../src/quality.js");
+  const { DEFAULT_SOURCES } = await import("../src/sources.js");
+  assert.equal(assessQuality({ rating: 4.0, ratingCount: 50 }).ok, true);
+  assert.equal(assessQuality({ rating: 3.9, ratingCount: 1000 }).ok, false);
+  assert.equal(assessQuality({ rating: 4.8, ratingCount: 10 }).ok, false);
+  assert.equal(assessQuality({ popularity: 10000, qualitySource: "下载量" }).ok, true);
+  assert.equal(assessQuality({ popularity: 9999, qualitySource: "下载量" }).ok, false);
+  assert.equal(assessQuality({ popularity: 1000, qualitySource: "收藏量" }).ok, true);
+  assert.equal(assessQuality({}).ok, false);
+  assert.equal(assessQuality({ curatedClassic: true }).ok, true);
+  const works = DEFAULT_SOURCES[0].works.map((work) => work.displayTitle);
+  for (const title of ["金瓶梅", "肉蒲团", "弁而钗", "宜春香质", "灯草和尚", "姑妄言", "隔帘花影", "续金瓶梅"]) {
+    assert.ok(works.includes(title), title);
+  }
+  assert.ok(DEFAULT_SOURCES[0].works.filter((work) => work.qualityLabel === "公共领域成人经典")
+    .every((work) => work.category === "言情"));
 });

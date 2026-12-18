@@ -16,7 +16,14 @@ export const DEFAULT_SOURCES = [
       { title: "海上花列傳", displayTitle: "海上花列传", author: "韩邦庆", category: "都市", intro: "写晚清上海租界妓院与都市人情。" },
       { title: "老殘遊記", displayTitle: "老残游记", author: "刘鹗", category: "都市", intro: "游医老残行走江湖，见官场与民间疾苦。" },
       { title: "紅樓夢", displayTitle: "红楼梦", author: "曹雪芹", category: "言情", intro: "贾宝玉与林黛玉、薛宝钗的爱情悲剧及贾府兴衰。" },
-      { title: "金瓶梅", displayTitle: "金瓶梅", author: "兰陵笑笑生", category: "言情", intro: "西门庆与潘金莲等人的欲望、家庭与世情故事。" },
+      { title: "金瓶梅", displayTitle: "金瓶梅", author: "兰陵笑笑生", category: "言情", intro: "西门庆与潘金莲等人的欲望、家庭与世情故事。", qualityLabel: "公共领域成人经典" },
+      { title: "肉蒲團", displayTitle: "肉蒲团", author: "李渔", category: "言情", intro: "明末清初世情小说，以未央生经历写欲望与因果。", qualityLabel: "公共领域成人经典" },
+      { title: "弁而釵", displayTitle: "弁而钗", author: "醉西湖心月主人", category: "言情", intro: "明代世情小说集，写情与欲的纠葛。", qualityLabel: "公共领域成人经典" },
+      { title: "宜春香質", displayTitle: "宜春香质", author: "醉西湖心月主人", category: "言情", intro: "明代世情小说，以风月、雪月、花月、月月四集写人情欲望。", qualityLabel: "公共领域成人经典" },
+      { title: "燈草和尚", displayTitle: "灯草和尚", author: "佚名", category: "言情", intro: "清代世情小说，写杨官儿与灯草和尚的奇遇。", qualityLabel: "公共领域成人经典" },
+      { title: "姑妄言", displayTitle: "姑妄言", author: "曹去晶", category: "言情", intro: "清代世情小说，写瞿友、钟情等人的情场与世态。", qualityLabel: "公共领域成人经典" },
+      { title: "隔簾花影", displayTitle: "隔帘花影", author: "佚名", category: "言情", intro: "清代世情小说，续写金瓶梅人物后事与欲望因果。", qualityLabel: "公共领域成人经典" },
+      { title: "續金瓶梅", displayTitle: "续金瓶梅", author: "丁耀亢", category: "言情", intro: "清初续作，写西门庆等人转世后的因果报应。", qualityLabel: "公共领域成人经典" },
       { title: "三俠五義", displayTitle: "三侠五义", author: "石玉昆", category: "黑道", intro: "包拯断案与南侠展昭等江湖侠客故事。" },
       { title: "小五義", displayTitle: "小五义", author: "石玉昆", category: "黑道", intro: "续写五义后人行走江湖、惩奸除恶。" },
       { title: "儒林外史", displayTitle: "儒林外史", author: "吴敬梓", category: "官场", intro: "讽刺科举、功名与士林世态。" },
@@ -260,42 +267,40 @@ function pickFormat(formats, prefixes) {
 }
 
 async function listGutenberg(source, cursor, fetchImpl) {
-  const startIndex = clampInt(cursor, 1, 100000, 1);
-  const queryParts = [];
-  if (source.search) queryParts.push(source.search);
-  if (source.topic) queryParts.push(`s.${source.topic}`);
-  for (const language of source.languages || []) queryParts.push(`l.${language}`);
-  if (!queryParts.length) queryParts.push("l.en");
-  const params = new URLSearchParams({ query: queryParts.join(" "), start_index: String(startIndex) });
-  const feedUrl = `https://www.gutenberg.org/ebooks/search.opds/?${params}`;
-  const xml = await fetchText(feedUrl, {
+  const page = clampInt(cursor, 1, 10000, 1);
+  const params = new URLSearchParams({ page: String(page), sort: "popular" });
+  if (source.languages?.length) params.set("languages", source.languages.join(","));
+  if (source.topic) params.set("topic", source.topic);
+  if (source.search) params.set("search", source.search);
+  const data = await fetchJson(`https://gutendex.com/books/?${params}`, {
     fetchImpl,
-    maxBytes: 2 * 1024 * 1024,
-    accept: "application/atom+xml;profile=opds-catalog, application/xml, text/xml",
+    maxBytes: 4 * 1024 * 1024,
     timeoutMs: 30000,
   });
-  const candidates = parseFeedEntries(xml, feedUrl).map((entry) => {
-    const id = entry.id.match(/\/ebooks\/(\d+)(?:\.opds)?/)?.[1]
-      || entry.links.map((link) => link.href.match(/\/ebooks\/(\d+)(?:\.opds)?/)?.[1]).find(Boolean);
-    if (!id) return null;
-    return {
-      sourceType: source.type,
-      sourceId: id,
-      sourceName: source.name,
-      sourceUrl: `https://www.gutenberg.org/ebooks/${id}`,
-      license: "Public domain in the USA (Project Gutenberg)",
-      title: entry.title,
-      author: entry.author || entry.intro,
-      category: source.category,
-      subjects: source.topic ? [source.topic] : [],
-      intro: "",
-      coverUrl: `https://www.gutenberg.org/cache/epub/${id}/pg${id}.cover.medium.jpg`,
-      downloadUrl: `https://www.gutenberg.org/ebooks/${id}.opds`,
-      format: "gutenberg-opds",
-    };
-  }).filter(Boolean);
-  const hasNext = /<link\b[^>]*rel=["']next["']/i.test(xml);
-  return { candidates, nextCursor: hasNext ? String(startIndex + 25) : "1" };
+  const candidates = (data.results || []).filter((book) => book.copyright === false && book.media_type === "Text")
+    .map((book) => {
+      const formats = book.formats || {};
+      const downloadUrl = formats["text/plain; charset=utf-8"] || formats["application/epub+zip"] || formats["text/plain"] || "";
+      if (!downloadUrl) return null;
+      return {
+        sourceType: source.type,
+        sourceId: String(book.id),
+        sourceName: source.name,
+        sourceUrl: `https://www.gutenberg.org/ebooks/${book.id}`,
+        license: "Public domain in the USA (Project Gutenberg)",
+        title: book.title,
+        author: (book.authors || []).map((author) => author.name).join("、"),
+        category: source.category,
+        subjects: [...(book.subjects || []), ...(book.bookshelves || [])],
+        intro: cleanIntro((book.summaries || [])[0] || ""),
+        coverUrl: formats["image/jpeg"] || "",
+        downloadUrl,
+        format: downloadUrl.includes(".epub") ? "epub" : "txt",
+        popularity: Number(book.download_count || 0) || null,
+        qualitySource: "Project Gutenberg下载量",
+      };
+    }).filter(Boolean);
+  return { candidates, nextCursor: data.next ? String(page + 1) : "1" };
 }
 
 function xmlAttr(tag, name) {
@@ -350,6 +355,15 @@ export function parseFeedEntries(xml, baseUrl) {
       categories,
       rights: xmlBlockText(block, ["rights", "dcterms:rights", "dc:rights"]),
       language: xmlBlockText(block, ["dcterms:language", "dc:language", "language"]),
+      rating: Number(
+        block.match(/<opds:rating\b[^>]*(?:average|value)\s*=\s*["']([0-9.]+)["']/i)?.[1]
+        || xmlBlockText(block, ["schema:ratingValue", "ratingValue", "rating"]) || 0,
+      ) || null,
+      ratingCount: Number(
+        block.match(/<opds:rating\b[^>]*(?:count|numberOfRatings)\s*=\s*["']([0-9]+)["']/i)?.[1]
+        || xmlBlockText(block, ["schema:reviewCount", "reviewCount", "ratingCount"]) || 0,
+      ) || null,
+      popularity: Number(xmlBlockText(block, ["downloads", "downloadCount", "popularity"]) || 0) || null,
       updated: xmlBlockText(block, ["updated", "pubDate", "dc:date"]),
       links,
       coverUrl,
@@ -419,6 +433,10 @@ async function listFeed(source, cursor, fetchImpl) {
       subjects: entry.categories?.length ? entry.categories : (entry.category ? [entry.category] : []),
       intro: entry.intro,
       coverUrl: entry.coverUrl,
+      rating: entry.rating,
+      ratingCount: entry.ratingCount,
+      popularity: entry.popularity,
+      qualitySource: entry.rating ? `${source.name}评分` : (entry.popularity ? `${source.name}热度` : null),
       ...download,
     };
   }).filter(Boolean);
@@ -452,6 +470,8 @@ async function listInternetArchive(source, cursor, fetchImpl) {
     format: "ia-metadata",
     rights: firstString(doc.rights),
     licenseUrl: firstString(doc.licenseurl),
+    popularity: Number(doc.downloads || 0) || null,
+    qualitySource: "Internet Archive下载量",
   }));
   const total = Number(data?.response?.numFound || 0);
   return { candidates, nextCursor: page * 50 < total ? String(page + 1) : "1" };
@@ -480,6 +500,9 @@ function listWikisource(source, cursor) {
     format: "wikisource",
     workTitle: work.title,
     language,
+    curatedClassic: true,
+    qualitySource: "中文维基文库精选",
+    qualityLabel: work.qualityLabel || "精选名著",
   }));
   return { candidates, nextCursor: String((start + 1) % works.length) };
 }
@@ -575,6 +598,18 @@ function isAllowedIaRights(metadata) {
 }
 
 async function resolveInternetArchive(candidate, source, fetchImpl) {
+  let popularity = candidate.popularity || null;
+  if (!popularity) {
+    const params = new URLSearchParams({
+      q: `identifier:(${candidate.sourceId})`, rows: "1", output: "json",
+    });
+    params.append("fl[]", "identifier");
+    params.append("fl[]", "downloads");
+    const search = await fetchJson(`https://archive.org/advancedsearch.php?${params}`, {
+      fetchImpl, maxBytes: 1024 * 1024,
+    }).catch(() => null);
+    popularity = Number(search?.response?.docs?.[0]?.downloads || 0) || null;
+  }
   const data = await fetchJson(candidate.downloadUrl, { fetchImpl, maxBytes: 4 * 1024 * 1024 });
   const metadata = data.metadata || {};
   if (String(metadata["access-restricted-item"]).toLowerCase() === "true") throw new SkipBookError("Internet Archive 受限借阅条目，已跳过");
@@ -606,6 +641,8 @@ async function resolveInternetArchive(candidate, source, fetchImpl) {
     license: firstString(metadata.rights || metadata.licenseurl) || candidate.license,
     downloadUrl: `https://archive.org/download/${encodeURIComponent(candidate.sourceId)}/${encodeURIComponent(file.name)}`,
     format: file.format,
+    popularity,
+    qualitySource: "Internet Archive下载量",
   };
 }
 
@@ -765,6 +802,9 @@ async function downloadWikisource(candidate, source, fetchImpl) {
     coverUrl: "",
     cover: null,
     chapters,
+    curatedClassic: candidate.curatedClassic,
+    qualitySource: candidate.qualitySource,
+    qualityLabel: candidate.qualityLabel,
   };
 }
 
@@ -830,5 +870,11 @@ export async function downloadCandidate(candidateInput, sourceInput, fetchImpl =
     coverUrl: candidate.coverUrl || "",
     cover: parsed.cover || null,
     chapters: parsed.chapters,
+    rating: candidate.rating,
+    ratingCount: candidate.ratingCount,
+    popularity: candidate.popularity,
+    qualitySource: candidate.qualitySource,
+    qualityLabel: candidate.qualityLabel,
+    curatedClassic: candidate.curatedClassic,
   };
 }

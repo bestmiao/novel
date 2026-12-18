@@ -58,26 +58,30 @@ test("OPDS/Atom feed 识别 EPUB acquisition 与封面", () => {
   assert.equal(entries[0].coverUrl, "https://example.com/cover.jpg");
 });
 
-test("Gutenberg OPDS 只导入明确 Public domain 全文", async () => {
+test("Gutenberg 只导入明确 Public domain 且带下载量全文", async () => {
   const fetchImpl = async (url) => {
     const href = String(url);
-    if (href.includes("/ebooks/search.opds/")) {
-      return new Response(`<feed><entry><id>https://www.gutenberg.org/ebooks/123.opds</id>
-        <title>Public Romance</title><content type="text">Public Author</content>
-        <link rel="subsection" type="application/atom+xml;profile=opds-catalog" href="/ebooks/123.opds"/></entry></feed>`);
-    }
-    if (href.endsWith("/ebooks/123.opds")) {
-      return new Response(`<feed><entry><id>urn:gutenberg:123:1</id><title>Public Romance</title>
-        <author><name>Public Author</name></author><rights>Public domain in the USA.</rights>
-        <category term="Romance fiction"/>
-        <link rel="http://opds-spec.org/acquisition" type="text/plain; charset=utf-8" href="https://example.com/123.txt"/>
-        </entry></feed>`);
+    if (href.includes("gutendex.com/books")) {
+      return Response.json({ count: 1, next: null, results: [{
+        id: 123,
+        title: "Public Romance",
+        authors: [{ name: "Public Author" }],
+        summaries: ["A romance."],
+        subjects: ["Romance fiction"],
+        bookshelves: [],
+        languages: ["en"],
+        copyright: false,
+        media_type: "Text",
+        formats: { "text/plain; charset=utf-8": "https://example.com/123.txt" },
+        download_count: 20000,
+      }] });
     }
     return new Response(`*** START OF THIS PROJECT GUTENBERG EBOOK X ***\nChapter 1 Start\n${"Public domain text. ".repeat(30)}`);
   };
   const source = { type: "gutenberg", languages: ["en"], topic: "romance", category: "言情", limitPerRun: 1 };
   const { candidates } = await listCandidates(source, "1", fetchImpl);
   assert.equal(candidates.length, 1);
+  assert.equal(candidates[0].popularity, 20000);
   const book = await downloadCandidate(candidates[0], source, fetchImpl);
   assert.equal(book.chapters.length, 1);
   assert.equal(book.category, "言情");
