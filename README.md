@@ -144,6 +144,12 @@ npm run books -- delete <小说ID> --remote
 | Unglue.it | 言情、官场 OPDS | 只接受明确标注 PD/CC 的 open-access EPUB |
 | Open Library | 都市、黑道、重生 OPDS 2.0 | 只选 open-access 版本；IA 版本再核对 rights，借阅版不导入 |
 
+网站首页搜索框下方和“我的”页都有“手动更新”按钮。点击后输入密码即可立即同步；接口有 5 分钟冷却、防重复同步和失败次数限制。密码只通过 Worker secret `MANUAL_SYNC_PASSWORD` 设置，不要写进代码、仓库或本文档：
+
+```bash
+npx wrangler secret put MANUAL_SYNC_PASSWORD
+```
+
 每个来源默认每次最多导入 1 本、最多检查 20 个候选；整次 Cron 最多导入 6 本。D1 内容达到 450MB 后自动停止同步，避免撑爆免费版 500MB 单库上限。同步会按以下规则去重：
 
 1. 来源类型 + 来源 ID
@@ -220,4 +226,4 @@ npm run check
 npx wrangler deploy --dry-run
 ```
 
-测试覆盖 TXT/EPUB 解析、章节识别、gzip 存储、Worker 只读 API、无后台路由、维基文库/Gutenberg/Standard Ebooks/Internet Archive/Unglue.it/Open Library 同步与去重，以及北京时间凌晨 01:00 的 Cron 配置。
+测试覆盖 TXT/EPUB 解析、章节识别、gzip 存储、Worker 只读 API、无后台路由、维基文库/Gutenberg/Standard Ebooks/Internet Archive/Unglue.it/Open Library 同步与去重，北京时间凌晨 01:00 的 Cron 配置，以及手动更新密码校验、冷却与防重复同步。

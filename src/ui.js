@@ -38,6 +38,8 @@ a{color:inherit;text-decoration:none}button,input,select{font:inherit}button{cur
 .reader-panel{width:min(760px,calc(100% - 36px));margin:0 auto 22px;background:rgba(255,255,255,.62);border:1px solid rgba(90,70,30,.14);border-radius:20px;padding:16px}.reader-shell.night .reader-panel{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.12)}
 .setting-row{display:flex;align-items:center;gap:14px;padding:9px 0}.setting-row label{width:82px;font-weight:700}.setting-row input[type=range]{flex:1;accent-color:var(--brand)}.switch{margin-left:auto;width:54px;height:30px;border-radius:99px;border:0;background:#cbd5d1;position:relative}.switch:after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:.2s}.switch.on{background:var(--brand)}.switch.on:after{left:27px}
 .reader-actions{width:min(760px,calc(100% - 36px));margin:0 auto 70px;display:grid;grid-template-columns:1fr 1fr;gap:14px}.reader-actions .btn{padding:15px}
+.update-row{display:flex;align-items:center;gap:12px;margin:2px 0 12px}.update-row span{color:var(--muted);font-size:14px}.update-row .btn{margin-left:auto;padding:10px 17px}
+.modal-backdrop{position:fixed;inset:0;z-index:60;background:rgba(10,35,31,.48);display:none;align-items:center;justify-content:center;padding:18px}.modal-backdrop.show{display:flex}.modal{width:min(420px,100%);background:#fff;border-radius:24px;padding:24px;box-shadow:var(--shadow)}.modal h2{margin:0 0 8px}.modal p{color:var(--muted);line-height:1.6}.modal input{width:100%;border:1px solid var(--line);border-radius:14px;padding:14px 16px;outline:none}.modal input:focus{border-color:var(--brand)}.modal-actions{display:flex;gap:10px;margin-top:16px}.modal-actions .btn{flex:1}.sync-status{min-height:24px;margin-top:14px;color:var(--muted);line-height:1.6}.sync-status.error{color:#b42318}.sync-status.success{color:var(--brand2);font-weight:700}
 .bottom-nav{display:none}.toast{position:fixed;left:50%;bottom:92px;transform:translate(-50%,20px);background:#17332f;color:#fff;padding:11px 17px;border-radius:999px;opacity:0;pointer-events:none;transition:.25s;z-index:50;box-shadow:var(--shadow)}.toast.show{opacity:1;transform:translate(-50%,0)}
 @media(min-width:760px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}.wrap{padding-bottom:60px}}
 @media(max-width:640px){.nav{display:none}.wrap{padding:0 16px 96px}.hero{padding-top:20px}.grid{gap:24px 16px}.detail{grid-template-columns:118px 1fr;gap:18px}.detail .cover.large{width:118px}.detail h1{font-size:30px}.intro{grid-column:1/-1}.actions{grid-column:1/-1}.source{grid-column:1/-1}.chapter-link .num{min-width:62px;font-size:14px}
@@ -53,6 +55,18 @@ a{color:inherit;text-decoration:none}button,input,select{font:inherit}button{cur
   <a href="#/mine" data-route="mine"><b>○</b>我的</a>
 </nav>
 <div class="toast" id="toast"></div>
+<div class="modal-backdrop" id="manualSyncModal" role="dialog" aria-modal="true" aria-labelledby="manualSyncTitle">
+  <form class="modal" id="manualSyncForm">
+    <h2 id="manualSyncTitle">手动更新书源</h2>
+    <p>输入更新密码后立即同步公开书源。每天凌晨 01:00 也会自动更新。</p>
+    <input id="manualSyncPassword" type="password" autocomplete="current-password" placeholder="更新密码" required>
+    <div class="sync-status" id="manualSyncStatus" aria-live="polite"></div>
+    <div class="modal-actions">
+      <button class="btn secondary" type="button" id="manualSyncCancel">取消</button>
+      <button class="btn" type="submit" id="manualSyncSubmit">开始更新</button>
+    </div>
+  </form>
+</div>
 <script>
 const SITE_NAME=${JSON.stringify(safeName)};
 const CATEGORIES=${JSON.stringify(CATEGORIES)};
@@ -73,6 +87,50 @@ function fmtWords(n){n=Number(n||0);return n>=10000?(n/10000).toFixed(n>=100000?
 function fmtViews(n){n=Number(n||0);return n>=10000?(n/10000).toFixed(1)+'万人读':n+'次阅读'}
 function toast(message){const el=document.getElementById('toast');el.textContent=message;el.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove('show'),1800)}
 async function api(path){const res=await fetch(path,{headers:{accept:'application/json'}});const data=await res.json().catch(()=>({}));if(!res.ok)throw new Error(data.error||'加载失败');return data}
+
+let manualSyncBusy=false;
+function openManualSync(){
+  const modal=document.getElementById('manualSyncModal');
+  const status=document.getElementById('manualSyncStatus');
+  status.textContent='';status.className='sync-status';
+  modal.classList.add('show');
+  setTimeout(()=>document.getElementById('manualSyncPassword').focus(),30);
+}
+function closeManualSync(){
+  if(manualSyncBusy)return;
+  document.getElementById('manualSyncModal').classList.remove('show');
+  document.getElementById('manualSyncPassword').value='';
+}
+document.addEventListener('click',event=>{
+  if(event.target.closest('[data-manual-sync]'))openManualSync();
+  if(event.target.id==='manualSyncModal')closeManualSync();
+});
+document.addEventListener('keydown',event=>{if(event.key==='Escape')closeManualSync()});
+document.getElementById('manualSyncCancel').onclick=closeManualSync;
+document.getElementById('manualSyncForm').onsubmit=async event=>{
+  event.preventDefault();
+  if(manualSyncBusy)return;
+  const passwordInput=document.getElementById('manualSyncPassword');
+  const submit=document.getElementById('manualSyncSubmit');
+  const cancel=document.getElementById('manualSyncCancel');
+  const status=document.getElementById('manualSyncStatus');
+  manualSyncBusy=true;submit.disabled=true;cancel.disabled=true;passwordInput.disabled=true;
+  submit.textContent='更新中…';status.className='sync-status';status.textContent='正在同步公开书源，请不要关闭页面…';
+  try{
+    const res=await fetch('/api/manual-sync',{method:'POST',headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify({password:passwordInput.value})});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok)throw new Error(data.error||'更新失败，请稍后再试');
+    status.className='sync-status success';
+    status.textContent='更新完成：新增 '+Number(data.imported||0)+' 本，更新 '+Number(data.updated||0)+' 本，跳过 '+Number(data.skipped||0)+' 本'+(data.errors?'，'+Number(data.errors)+' 个来源有错误':'')+'。';
+    passwordInput.value='';
+    if(document.getElementById('bookGrid')){homeState.offset=0;homeState.books=[];await loadBooks(false)}
+    toast('书源更新完成');
+  }catch(error){
+    status.className='sync-status error';status.textContent=error.message||'更新失败，请稍后再试';
+  }finally{
+    manualSyncBusy=false;submit.disabled=false;cancel.disabled=false;passwordInput.disabled=false;submit.textContent='开始更新';
+  }
+};
 function routeParts(){return location.hash.replace(/^#\\/?/,'').split('/').filter(Boolean).map(decodeURIComponent)}
 function setActive(name){document.querySelectorAll('[data-route]').forEach(a=>a.classList.toggle('active',a.dataset.route===name))}
 function header(active){return '<header class="topbar"><div class="topbar-inner"><a class="brand" href="#/">'+esc(SITE_NAME)+'<small>NOVEL READER</small></a><nav class="nav"><a data-route="home" href="#/">首页</a><a data-route="shelf" href="#/shelf">书架</a><a data-route="continue" href="#/continue">继续阅读</a><a data-route="mine" href="#/mine">我的</a></nav></div></header>'}
@@ -92,7 +150,7 @@ function bookCard(book){
 async function renderHome(append=false){
   setActive('home');
   if(!append){
-    app.innerHTML=header('home')+'<main class="wrap"><section class="hero"><h1>我的书架</h1><p>公开书源自动同步，本地书架与阅读进度保存在这台设备。</p><form class="searchbar" id="searchForm"><input id="searchInput" placeholder="搜索书名 / 作者" value="'+esc(homeState.q)+'"><button class="btn">搜索</button></form><div class="category-label">男频分类</div><div class="chips" id="chips"></div></section><div id="continueBox"></div><section class="section"><div class="section-head"><h2>热门推荐</h2><span id="bookCount"></span></div><div id="bookGrid" class="grid"><div class="loading">正在加载…</div></div><div style="text-align:center;margin-top:28px"><button class="btn secondary" id="moreBtn" hidden>加载更多</button></div></section></main>';
+    app.innerHTML=header('home')+'<main class="wrap"><section class="hero"><h1>我的书架</h1><p>公开书源自动同步，本地书架与阅读进度保存在这台设备。</p><form class="searchbar" id="searchForm"><input id="searchInput" placeholder="搜索书名 / 作者" value="'+esc(homeState.q)+'"><button class="btn">搜索</button></form><div class="update-row"><span>每天凌晨 01:00 自动更新</span><button class="btn secondary" type="button" data-manual-sync>手动更新</button></div><div class="category-label">男频分类</div><div class="chips" id="chips"></div></section><div id="continueBox"></div><section class="section"><div class="section-head"><h2>热门推荐</h2><span id="bookCount"></span></div><div id="bookGrid" class="grid"><div class="loading">正在加载…</div></div><div style="text-align:center;margin-top:28px"><button class="btn secondary" id="moreBtn" hidden>加载更多</button></div></section></main>';
     document.getElementById('searchForm').onsubmit=e=>{e.preventDefault();homeState.q=document.getElementById('searchInput').value.trim();homeState.offset=0;homeState.books=[];loadBooks(false)};
     const recent=latestProgress();
     if(recent){
@@ -137,7 +195,7 @@ function renderContinue(){
 }
 function renderMine(){
   setActive('mine');
-  app.innerHTML=header('mine')+'<main class="wrap"><section class="hero"><h1>我的</h1><p>无需账号，书架、进度和阅读设置都保存在当前浏览器。</p></section><section class="section"><div class="list"><div class="row-card"><div><h3>书架</h3><div class="meta">'+Object.keys(shelf).length+' 本</div></div><div class="spacer"></div><a class="btn ghost" href="#/shelf">打开</a></div><div class="row-card"><div><h3>阅读记录</h3><div class="meta">'+Object.keys(progress).length+' 本正在读</div></div><div class="spacer"></div><a class="btn ghost" href="#/continue">打开</a></div><div class="row-card"><div><h3>阅读设置</h3><div class="meta">字号 '+settings.fontSize+'px · '+(settings.night?'夜间模式':'日间模式')+'</div></div></div><div class="row-card"><div><h3>书源说明</h3><div class="meta">只同步 Project Gutenberg、Standard Ebooks、Internet Archive 公共领域及配置的公开/授权 OPDS、RSS 来源；每本书详情页标注来源与授权。</div></div></div></div></section></main>';
+  app.innerHTML=header('mine')+'<main class="wrap"><section class="hero"><h1>我的</h1><p>无需账号，书架、进度和阅读设置都保存在当前浏览器。</p></section><section class="section"><div class="list"><div class="row-card"><div><h3>书架</h3><div class="meta">'+Object.keys(shelf).length+' 本</div></div><div class="spacer"></div><a class="btn ghost" href="#/shelf">打开</a></div><div class="row-card"><div><h3>阅读记录</h3><div class="meta">'+Object.keys(progress).length+' 本正在读</div></div><div class="spacer"></div><a class="btn ghost" href="#/continue">打开</a></div><div class="row-card"><div><h3>阅读设置</h3><div class="meta">字号 '+settings.fontSize+'px · '+(settings.night?'夜间模式':'日间模式')+'</div></div></div><div class="row-card"><div><h3>书源说明</h3><div class="meta">只同步中文维基文库、Project Gutenberg、Standard Ebooks、Internet Archive、Unglue.it、Open Library 公共领域/开放获取全文及配置的公开/授权 OPDS、RSS 来源；每本书详情页标注来源与授权。</div></div></div><div class="row-card"><div><h3>手动更新书源</h3><div class="meta">输入密码后立即同步；每天凌晨 01:00 自动更新。</div></div><div class="spacer"></div><button class="btn ghost" type="button" data-manual-sync>手动更新</button></div></div></section></main>';
 }
 async function renderDetail(id){
   setActive('home');

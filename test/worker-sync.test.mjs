@@ -211,3 +211,38 @@ test("同名同作者不同来源不重复导入", async (t) => {
   assert.equal(second.status, "skipped");
   assert.equal(second.reason, "duplicate-title-author");
 });
+
+test("手动更新按钮与密码保护同步接口", async (t) => {
+  const env = tempEnv(t);
+  env.BOOK_SOURCES_JSON = "[]";
+  const home = await (await worker.fetch(new Request("https://novel.test/"), env, {})).text();
+  assert.match(home, /data-manual-sync/);
+  assert.match(home, /手动更新/);
+  assert.match(home, /id="manualSyncPassword" type="password"/);
+  assert.doesNotMatch(home, /后台管理|管理员登录/);
+
+  const post = (password) => worker.fetch(new Request("https://novel.test/api/manual-sync", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ password }),
+  }), env, {});
+
+  assert.equal((await worker.fetch(new Request("https://novel.test/api/manual-sync"), env, {})).status, 405);
+  assert.equal((await post("anything")).status, 503);
+
+  const password = crypto.randomUUID();
+  env.MANUAL_SYNC_PASSWORD = password;
+  const wrong = await post("wrong-password");
+  assert.equal(wrong.status, 401);
+  assert.deepEqual(await wrong.json(), { error: "密码不正确" });
+
+  const ok = await post(password);
+  assert.equal(ok.status, 200);
+  const result = await ok.json();
+  assert.equal(result.ok, true);
+  assert.equal(result.imported, 0);
+
+  const cooldown = await post(password);
+  assert.equal(cooldown.status, 409);
+  assert.ok((await cooldown.json()).retryAfterSeconds > 0);
+});

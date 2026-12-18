@@ -1,6 +1,6 @@
 import { renderApp } from "./ui.js";
 import { gunzipToText } from "./text.js";
-import { syncSources } from "./sync.js";
+import { handleManualSync, runSyncWithLock } from "./manual-sync.js";
 import { readContentObject } from "./storage.js";
 import { CATEGORIES, normalizeCategory } from "./categories.js";
 
@@ -140,6 +140,10 @@ async function handleChapter(env, ctx, bookId, indexValue) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === "/api/manual-sync") {
+      if (!env.DB) return json({ error: "手动更新未启用" }, 503, "no-store");
+      return handleManualSync(request, env, json);
+    }
     if (request.method !== "GET" && request.method !== "HEAD") {
       return json({ error: "只支持读取" }, 405, "no-store");
     }
@@ -215,7 +219,7 @@ export default {
   },
 
   async scheduled(_event, env, ctx) {
-    ctx.waitUntil(syncSources(env).then((summary) => {
+    ctx.waitUntil(runSyncWithLock(env).then(({ summary }) => {
       console.log("book source sync", JSON.stringify(summary));
     }).catch((error) => {
       console.error("book source sync failed", error);
