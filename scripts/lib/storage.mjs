@@ -42,8 +42,13 @@ class LocalDb {
     this.db = new DatabaseSync(join(dir, "novel.sqlite"));
     this.db.exec("PRAGMA foreign_keys=ON;");
     const migrationsDir = join(ROOT, "migrations");
+    this.db.exec("CREATE TABLE IF NOT EXISTS local_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
+    const applied = new Set(this.db.prepare("SELECT name FROM local_migrations").all().map((row) => row.name));
     for (const file of readdirSync(migrationsDir).filter((name) => name.endsWith(".sql")).sort()) {
+      if (applied.has(file)) continue;
       this.db.exec(readFileSync(join(migrationsDir, file), "utf8"));
+      this.db.prepare("INSERT OR IGNORE INTO local_migrations (name, applied_at) VALUES (?, ?)")
+        .run(file, new Date().toISOString());
     }
   }
   prepare(sql) { return new LocalStatement(this.db, sql); }

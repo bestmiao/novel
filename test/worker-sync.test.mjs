@@ -25,6 +25,7 @@ async function seed(env) {
     title: "长安夜话",
     author: "林青",
     category: "历史",
+    audience: "male",
     intro: "雨夜长安，旧案重开。",
     status: "连载中",
     sourceType: "demo",
@@ -73,11 +74,32 @@ test("导入正文 gzip 压缩并可通过 Worker API 阅读", async (t) => {
   const html = await home.text();
   assert.match(html, /我的书架/);
   assert.match(html, /继续阅读/);
+  assert.match(html, /男频/);
+  assert.match(html, /女频/);
+  assert.match(html, /古代言情/);
+  assert.match(html, /青春校园/);
   assert.doesNotMatch(html, /后台管理|管理员登录|上传小说/);
 
   const list = await (await worker.fetch(new Request("https://novel.test/api/books?q=长安&category=历史"), env, {})).json();
   assert.equal(list.total, 1);
   assert.equal(list.books[0].sourceName, "原创演示");
+
+  await importBook(env, {
+    title: "锦瑟未央",
+    author: "沈清辞",
+    category: "古代言情",
+    audience: "female",
+    chapters: [{ title: "第一章 锦瑟初逢", content: "上元灯会那夜，她遇见了他。".repeat(20) }],
+  });
+  const femaleList = await (await worker.fetch(new Request("https://novel.test/api/books?audience=female&category=古代言情"), env, {})).json();
+  assert.equal(femaleList.total, 1);
+  assert.equal(femaleList.books[0].audienceLabel, "女频");
+  assert.ok(femaleList.categories.includes("现代言情"));
+  assert.ok(femaleList.categories.includes("甜宠"));
+  const maleList = await (await worker.fetch(new Request("https://novel.test/api/books?audience=male&category=古代言情"), env, {})).json();
+  assert.equal(maleList.total, 0);
+  assert.ok(maleList.categories.includes("玄幻"));
+  assert.ok(maleList.categories.includes("仙侠"));
 
   const detail = await (await worker.fetch(new Request(`https://novel.test/api/books/${seeded.bookId}`), env, {})).json();
   assert.equal(detail.book.license, "原创演示文本");
@@ -98,7 +120,7 @@ test("导入正文 gzip 压缩并可通过 Worker API 阅读", async (t) => {
 
   const health = await (await worker.fetch(new Request("https://novel.test/api/health"), env, {})).json();
   assert.equal(health.ok, true);
-  assert.equal(health.books, 3);
+  assert.equal(health.books, 4);
   assert.ok(health.storage.bytes > 0);
   assert.ok(health.storage.chunks >= 3);
 

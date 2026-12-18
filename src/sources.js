@@ -1,4 +1,5 @@
 import { decodeEntities, decodeTextBytes, htmlToText, parseEpub, splitChapters, stripGutenberg } from "./text.js";
+import { normalizeAudience, normalizeCategory, resolveCategoryAndAudience } from "./categories.js";
 
 export const DEFAULT_SOURCES = [
   {
@@ -57,7 +58,8 @@ export function normalizeSource(source, index = 0) {
     enabled: source.enabled !== false,
     limitPerRun: clampInt(source.limitPerRun, 1, 10, 1),
     maxBookBytes: clampInt(source.maxBookBytes, 1024 * 1024, 64 * 1024 * 1024, 12 * 1024 * 1024),
-    category: String(source.category || "经典"),
+    category: normalizeCategory(source.category, "经典"),
+    audience: normalizeAudience(source.audience, "general"),
   };
 }
 
@@ -160,6 +162,8 @@ async function listGutenberg(source, cursor, fetchImpl) {
     title: book.title || `Gutenberg ${book.id}`,
     author: (book.authors || []).map((a) => a.name).filter(Boolean).join("、"),
     category: source.category,
+    audience: source.audience,
+    subjects: book.subjects || [],
     intro: cleanIntro(book.summaries?.[0] || (book.subjects || []).join("；")),
     coverUrl: pickFormat(book.formats, ["image/jpeg", "image/png"]),
     downloadUrl: pickFormat(book.formats, ["text/plain; charset=utf-8", "text/plain; charset=us-ascii", "text/plain"]),
@@ -261,7 +265,9 @@ async function listFeed(source, cursor, fetchImpl) {
       license: source.license || (source.type === "standard-ebooks" ? "Public domain / CC0 (Standard Ebooks)" : "以来源标注为准"),
       title: entry.title,
       author: entry.author,
-      category: source.category || entry.category || "其他",
+      category: entry.category || source.category || "其他",
+      audience: source.audience,
+      subjects: entry.category ? [entry.category] : [],
       intro: entry.intro,
       coverUrl: entry.coverUrl,
       ...download,
@@ -289,6 +295,8 @@ async function listInternetArchive(source, cursor, fetchImpl) {
     title: firstString(doc.title) || String(doc.identifier),
     author: firstString(doc.creator),
     category: source.category,
+    audience: source.audience,
+    subjects: Array.isArray(doc.subject) ? doc.subject : [doc.subject].filter(Boolean),
     intro: cleanIntro(doc.description || doc.subject),
     coverUrl: `https://archive.org/services/img/${encodeURIComponent(doc.identifier)}`,
     downloadUrl: `https://archive.org/metadata/${encodeURIComponent(doc.identifier)}`,
@@ -339,6 +347,10 @@ async function resolveInternetArchive(candidate, source, fetchImpl) {
     title: firstString(metadata.title) || candidate.title,
     author: firstString(metadata.creator) || candidate.author,
     intro: cleanIntro(metadata.description) || candidate.intro,
+    subjects: [
+      ...(candidate.subjects || []),
+      ...(Array.isArray(metadata.subject) ? metadata.subject : [metadata.subject].filter(Boolean)),
+    ],
     license: firstString(metadata.rights || metadata.licenseurl) || candidate.license,
     downloadUrl: `https://archive.org/download/${encodeURIComponent(candidate.sourceId)}/${encodeURIComponent(file.name)}`,
     format: file.format,
@@ -366,11 +378,22 @@ export async function downloadCandidate(candidateInput, sourceInput, fetchImpl =
     parsed = { chapters: splitChapters(text, candidate.title) };
   }
   if (!parsed.chapters?.length) throw new SkipBookError("未识别到章节，已跳过");
+  const title = candidate.title || parsed.title || "未命名";
+  const intro = candidate.intro || parsed.intro || "";
+  const subjects = [...(candidate.subjects || []), ...(parsed.subjects || [])];
+  const { category, audience } = resolveCategoryAndAudience({
+    category: candidate.category || source.category || subjects[0],
+    audience: candidate.audience || source.audience,
+    subjects,
+    intro,
+    title,
+  });
   return {
-    title: candidate.title || parsed.title || "未命名",
+    title,
     author: candidate.author || parsed.author || "",
-    category: candidate.category || source.category || parsed.subjects?.[0] || "其他",
-    intro: candidate.intro || parsed.intro || "",
+    category,
+    audience,
+    intro,
     status: "已完结",
     sourceType: candidate.sourceType,
     sourceId: candidate.sourceId,

@@ -2,6 +2,7 @@ import { renderApp } from "./ui.js";
 import { gunzipToText } from "./text.js";
 import { syncSources } from "./sync.js";
 import { readContentObject } from "./storage.js";
+import { ALL_CATEGORIES, audienceLabel, categoriesForAudience, CATEGORY_GROUPS, normalizeAudience, normalizeCategory } from "./categories.js";
 
 const SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
@@ -23,6 +24,8 @@ function mapBook(row) {
     title: row.title,
     author: row.author,
     category: row.category,
+    audience: row.audience || "general",
+    audienceLabel: audienceLabel(row.audience),
     intro: row.intro,
     status: row.status,
     color: row.color,
@@ -76,11 +79,16 @@ function generatedCover(book) {
 
 async function handleBooks(env, url) {
   const q = (url.searchParams.get("q") || "").trim();
-  const category = (url.searchParams.get("category") || "").trim();
+  const category = normalizeCategory((url.searchParams.get("category") || "").trim(), "");
+  const audience = normalizeAudience(url.searchParams.get("audience"), "all");
   const limit = clampInt(url.searchParams.get("limit"), 1, 60, 24);
   const offset = clampInt(url.searchParams.get("offset"), 0, 100000, 0);
   const where = ["published=1"];
   const params = [];
+  if (audience === "male" || audience === "female") {
+    where.push("audience IN (?, 'general')");
+    params.push(audience);
+  }
   if (category && category !== "全部") { where.push("category=?"); params.push(category); }
   if (q) {
     const like = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
@@ -91,12 +99,16 @@ async function handleBooks(env, url) {
   const [rows, totalRow, categoryRows] = await Promise.all([
     all(env, `SELECT * FROM books WHERE ${whereSql} ORDER BY views DESC, updated_at DESC LIMIT ? OFFSET ?`, ...params, limit, offset),
     first(env, `SELECT COUNT(*) AS total FROM books WHERE ${whereSql}`, ...params),
-    all(env, "SELECT DISTINCT category FROM books WHERE published=1 ORDER BY category"),
+    all(env, "SELECT category, audience, COUNT(*) AS count FROM books WHERE published=1 GROUP BY category, audience"),
   ]);
   return json({
     books: rows.map(mapBook),
     total: totalRow?.total || 0,
-    categories: categoryRows.map((row) => row.category).filter(Boolean),
+    categories: categoriesForAudience(audience),
+    allCategories: ALL_CATEGORIES,
+    categoryGroups: CATEGORY_GROUPS,
+    categoryCounts: categoryRows,
+    audience,
     limit,
     offset,
   });

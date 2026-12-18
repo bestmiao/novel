@@ -1,6 +1,7 @@
 import { countWords, gzipText, makeBookId, packChapters, sha256Hex } from "./text.js";
 import { downloadCandidate, fetchLimited, listCandidates, normalizeSource, parseSourcesConfig, SkipBookError, sourceKey } from "./sources.js";
 import { deleteContentObjects, MAX_COVER_BYTES, putContentObject } from "./storage.js";
+import { resolveCategoryAndAudience } from "./categories.js";
 
 const COLORS = ["#0f766e", "#7c3f21", "#274c77", "#9a3412", "#365314", "#6d28d9", "#9f1239", "#155e75"];
 
@@ -116,13 +117,14 @@ export async function importBook(env, input, options = {}) {
   const now = new Date().toISOString();
   const wordCount = chapters.reduce((sum, chapter) => sum + countWords(chapter.content), 0);
   const published = input.published === false ? 0 : 1;
+  const { category, audience } = resolveCategoryAndAudience(input);
   const statements = [
     env.DB.prepare(`INSERT INTO books (
-      id,title,author,category,intro,status,cover_key,cover_type,color,word_count,chapter_count,views,published,
+      id,title,author,category,audience,intro,status,cover_key,cover_type,color,word_count,chapter_count,views,published,
       source_type,source_id,source_name,source_url,license,content_hash,created_at,updated_at
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET
-      title=excluded.title, author=excluded.author, category=excluded.category, intro=excluded.intro,
+      title=excluded.title, author=excluded.author, category=excluded.category, audience=excluded.audience, intro=excluded.intro,
       status=excluded.status, cover_key=excluded.cover_key, cover_type=excluded.cover_type, color=excluded.color,
       word_count=excluded.word_count, chapter_count=excluded.chapter_count, published=excluded.published,
       source_type=excluded.source_type, source_id=excluded.source_id, source_name=excluded.source_name,
@@ -131,7 +133,8 @@ export async function importBook(env, input, options = {}) {
       bookId,
       title,
       author,
-      String(input.category || "其他"),
+      category,
+      audience,
       String(input.intro || "").slice(0, 3000),
       String(input.status || "连载中"),
       coverKey,

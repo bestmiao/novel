@@ -1,1 +1,58 @@
-[{"category":"经典","copyright":false,"enabled":true,"languages":["zh"],"limitPerRun":1,"maxBookBytes":8388608,"name":"Project Gutenberg","topic":"fiction","type":"gutenberg"},{"category":"经典","enabled":true,"feedUrl":"https://standardebooks.org/feeds/atom/new-releases","limitPerRun":1,"maxBookBytes":12582912,"name":"Standard Ebooks","type":"standard-ebooks"},{"category":"经典","enabled":true,"limitPerRun":1,"maxBookBytes":12582912,"name":"Internet Archive","query":"mediatype:texts AND language:chi AND year:[1800 TO 1929] AND (rights:\"public domain\" OR licenseurl:*publicdomain*)","type":"internet-archive"},{"category":"其他","enabled":false,"feedUrl":"https://example.com/catalog.opds","license":"以来源标注为准","limitPerRun":2,"maxBookBytes":12582912,"name":"我的授权 OPDS","type":"opds"},{"category":"其他","enabled":false,"feedUrl":"https://example.com/books.xml","license":"以来源标注为准","limitPerRun":2,"maxBookBytes":12582912,"name":"我的授权 RSS","type":"rss"}]
+[
+  {
+    "category": "经典",
+    "copyright": false,
+    "enabled": true,
+    "languages": [
+      "zh"
+    ],
+    "limitPerRun": 1,
+    "maxBookBytes": 8388608,
+    "name": "Project Gutenberg",
+    "topic": "fiction",
+    "type": "gutenberg",
+    "audience": "general"
+  },
+  {
+    "category": "经典",
+    "enabled": true,
+    "feedUrl": "https://standardebooks.org/feeds/atom/new-releases",
+    "limitPerRun": 1,
+    "maxBookBytes": 12582912,
+    "name": "Standard Ebooks",
+    "type": "standard-ebooks",
+    "audience": "general"
+  },
+  {
+    "category": "经典",
+    "enabled": true,
+    "limitPerRun": 1,
+    "maxBookBytes": 12582912,
+    "name": "Internet Archive",
+    "query": "mediatype:texts AND language:chi AND year:[1800 TO 1929] AND (rights:\"public domain\" OR licenseurl:*publicdomain*)",
+    "type": "internet-archive",
+    "audience": "general"
+  },
+  {
+    "category": "现代言情",
+    "enabled": false,
+    "feedUrl": "https://example.com/catalog.opds",
+    "license": "以来源标注为准",
+    "limitPerRun": 2,
+    "maxBookBytes": 12582912,
+    "name": "我的授权 OPDS",
+    "type": "opds",
+    "audience": "female"
+  },
+  {
+    "category": "玄幻",
+    "enabled": false,
+    "feedUrl": "https://example.com/books.xml",
+    "license": "以来源标注为准",
+    "limitPerRun": 2,
+    "maxBookBytes": 12582912,
+    "name": "我的授权 RSS",
+    "type": "rss",
+    "audience": "male"
+  }
+]
