@@ -134,18 +134,16 @@ test("公开书源定时同步去重：Gutenberg + Standard Ebooks + IA", async 
   const epub = makeEpub();
   const fetchImpl = async (url) => {
     const href = String(url);
-    if (href.includes("gutendex.com")) {
-      return Response.json({
-        next: null,
-        results: [{
-          id: 123,
-          title: "Gutenberg Public Book",
-          copyright: false,
-          authors: [{ name: "Public Author" }],
-          subjects: ["Romance"],
-          formats: { "text/plain; charset=utf-8": "https://example.com/gutenberg.txt" },
-        }],
-      });
+    if (href.includes("gutenberg.org/ebooks/search.opds")) {
+      return new Response(`<feed><entry><id>https://www.gutenberg.org/ebooks/123.opds</id>
+        <title>Gutenberg Public Book</title><content type="text">Public Author</content>
+        <link rel="subsection" href="/ebooks/123.opds"/></entry></feed>`);
+    }
+    if (href.endsWith("gutenberg.org/ebooks/123.opds")) {
+      return new Response(`<feed><entry><title>Gutenberg Public Book</title>
+        <author><name>Public Author</name></author><rights>Public domain in the USA.</rights>
+        <category term="Romance"/><link rel="http://opds-spec.org/acquisition" type="text/plain" href="https://example.com/gutenberg.txt"/>
+        </entry></feed>`);
     }
     if (href.includes("standardebooks.org/feeds")) {
       return new Response(`<feed><entry><id>https://standardebooks.org/ebooks/test</id><title>Standard Public Book</title>

@@ -5,7 +5,7 @@
   "compatibility_date": "2025-01-01",
   "workers_dev": true,
   "observability": { "enabled": true },
-  "triggers": { "crons": ["17 3 * * *"] },
+  "triggers": { "crons": ["0 17 * * *"] },
   "vars": {
     "SITE_NAME": "我的书架",
     "BOOK_SOURCES_JSON": ""

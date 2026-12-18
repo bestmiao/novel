@@ -10,7 +10,7 @@ Cloudflare Workers + D1 小说阅读站（D1-only）。**只有读者端，没�
 - 本地脚本导入 TXT/EPUB，自动识别章节
 - 元数据、章节索引、gzip 章节包和封面全部存 D1；正文/封面拆成 32KiB BLOB 分块
 - 公开书源每天由 Worker Cron 自动同步、去重、压缩存储
-- 只接 Project Gutenberg、Standard Ebooks、Internet Archive 公共领域，以及配置的公开/授权 OPDS/RSS；不抓盗版小说站
+- 只接中文维基文库、Project Gutenberg、Standard Ebooks、Internet Archive、Unglue.it、Open Library 公共领域/开放获取全文，以及配置的公开/授权 OPDS/RSS；不抓盗版小说站
 - 内置演示数据均为原创短篇
 
 ## 架构
@@ -132,21 +132,27 @@ npm run books -- delete <小说ID> --remote
 
 ## 公开书源自动同步
 
-`wrangler.jsonc` 已配置每天 `03:17 UTC` 执行 Cron。默认书源：
+`wrangler.jsonc` 已配置每天 `0 17 * * *`（UTC）执行 Cron，即**北京时间每天凌晨 01:00** 更新。默认书源：
 
 | 来源 | 默认范围 | 说明 |
 | --- | --- | --- |
-| Project Gutenberg | 中文、fiction、`copyright=false` | 通过 Gutendex 目录下载纯文本，并去掉 Gutenberg 头尾 |
-| Standard Ebooks | 公开新书 Atom feed | 下载 EPUB；完整 OPDS 需要其 Patrons Circle 权限，默认不使用 |
-| Internet Archive | 中文、1800–1929、明确公共领域/CC 标注 | 受限借阅或授权不明确的条目直接跳过 |
+| 中文维基文库 | 精选 14 部公共领域小说 | MediaWiki API 批量读取章节子页，覆盖都市、官场、言情、黑道 |
+| Project Gutenberg 中文 | 中文目录 | 官方 OPDS 搜索；逐本核对 `Public domain` 后下载全文 |
+| Project Gutenberg 分类 | 言情、官场、黑道、重生 | 官方 OPDS 主题搜索；逐本核对权利 |
+| Standard Ebooks | 公开新书 Atom feed | 下载 EPUB，并跟随其下载页的临时链接 |
+| Internet Archive | 中文及英文言情、明确公共领域/CC 标注 | 受限借阅或授权不明确的条目直接跳过 |
+| Unglue.it | 言情、官场 OPDS | 只接受明确标注 PD/CC 的 open-access EPUB |
+| Open Library | 都市、黑道、重生 OPDS 2.0 | 只选 open-access 版本；IA 版本再核对 rights，借阅版不导入 |
 
-每个来源默认每次最多导入 1 本，避免一次 Cron 下载过多、占满 D1。同步会按以下规则去重：
+每个来源默认每次最多导入 1 本、最多检查 20 个候选；整次 Cron 最多导入 6 本。D1 内容达到 450MB 后自动停止同步，避免撑爆免费版 500MB 单库上限。同步会按以下规则去重：
 
 1. 来源类型 + 来源 ID
 2. 书名 + 作者
 3. 正文 SHA-256 内容哈希
 
 每本书详情页会显示来源和授权。同步状态可通过 `/api/health` 查看。公开书源的英文/中文主题会自动映射到站内五类，例如 `romance` / `historical romance`→言情、`political fiction`→官场、`erotic fiction` / 情欲→言情、穿越→重生、职场/家庭→都市、黑帮/江湖/`mafia`→黑道；无法归入都市、重生、官场、言情、黑道的书会跳过，不进站内。书源配置可显式写 `"category"`（只能是五类之一）。
+
+Feedbooks、Global Grey、HathiTrust 已核实但未默认启用：Feedbooks 当前公开接口主要给商业目录/试读，Global Grey 无合适分类 Feed 且现站以非小说为主，HathiTrust 全文 Data API 需要密钥/批准 IP。它们没有可直接稳定导入的合法全文接口，所以不硬加。
 
 ### 修改书源配置
 
@@ -167,9 +173,12 @@ npx wrangler secret put BOOK_SOURCES_JSON
 
 支持的 `type` 只有：
 
+- `wikisource`
 - `gutenberg`
 - `standard-ebooks`
 - `internet-archive`
+- `unglue`
+- `open-library`
 - `opds`
 - `rss`
 
@@ -183,8 +192,8 @@ OPDS/RSS 只应填写公开或已获授权的来源。程序会拒绝其他自�
   "name": "我的授权 OPDS",
   "enabled": true,
   "feedUrl": "https://example.com/catalog.opds",
-  "limitPerRun": 2,
-  "maxBookBytes": 12582912,
+  "limitPerRun": 1,
+  "maxBookBytes": 8388608,
   "category": "言情",
   "license": "以来源标注为准"
 }
@@ -211,4 +220,4 @@ npm run check
 npx wrangler deploy --dry-run
 ```
 
-测试覆盖 TXT/EPUB 解析、章节识别、gzip 存储、Worker 只读 API、无后台路由、Gutenberg/Standard Ebooks/Internet Archive 同步与去重。
+测试覆盖 TXT/EPUB 解析、章节识别、gzip 存储、Worker 只读 API、无后台路由、维基文库/Gutenberg/Standard Ebooks/Internet Archive/Unglue.it/Open Library 同步与去重，以及北京时间凌晨 01:00 的 Cron 配置。

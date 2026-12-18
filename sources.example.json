@@ -1,53 +1,262 @@
 [
   {
+    "type": "wikisource",
+    "name": "中文维基文库",
+    "enabled": true,
+    "language": "zh",
+    "limitPerRun": 1,
+    "maxBookBytes": 12582912,
     "category": "其他",
-    "copyright": false,
+    "works": [
+      {
+        "title": "官場現形記",
+        "displayTitle": "官场现形记",
+        "author": "李宝嘉",
+        "category": "官场",
+        "intro": "晚清谴责小说，写官场钻营、捐官与吏治腐败。"
+      },
+      {
+        "title": "二十年目睹之怪現狀",
+        "displayTitle": "二十年目睹之怪现状",
+        "author": "吴趼人",
+        "category": "官场",
+        "intro": "以亲历见闻写晚清官场、商场与世态。"
+      },
+      {
+        "title": "海上花列傳",
+        "displayTitle": "海上花列传",
+        "author": "韩邦庆",
+        "category": "都市",
+        "intro": "写晚清上海租界妓院与都市人情。"
+      },
+      {
+        "title": "老殘遊記",
+        "displayTitle": "老残游记",
+        "author": "刘鹗",
+        "category": "都市",
+        "intro": "游医老残行走江湖，见官场与民间疾苦。"
+      },
+      {
+        "title": "紅樓夢",
+        "displayTitle": "红楼梦",
+        "author": "曹雪芹",
+        "category": "言情",
+        "intro": "贾宝玉与林黛玉、薛宝钗的爱情悲剧及贾府兴衰。"
+      },
+      {
+        "title": "金瓶梅",
+        "displayTitle": "金瓶梅",
+        "author": "兰陵笑笑生",
+        "category": "言情",
+        "intro": "西门庆与潘金莲等人的欲望、家庭与世情故事。"
+      },
+      {
+        "title": "三俠五義",
+        "displayTitle": "三侠五义",
+        "author": "石玉昆",
+        "category": "黑道",
+        "intro": "包拯断案与南侠展昭等江湖侠客故事。"
+      },
+      {
+        "title": "小五義",
+        "displayTitle": "小五义",
+        "author": "石玉昆",
+        "category": "黑道",
+        "intro": "续写五义后人行走江湖、惩奸除恶。"
+      },
+      {
+        "title": "儒林外史",
+        "displayTitle": "儒林外史",
+        "author": "吴敬梓",
+        "category": "官场",
+        "intro": "讽刺科举、功名与士林世态。"
+      },
+      {
+        "title": "文明小史",
+        "displayTitle": "文明小史",
+        "author": "李宝嘉",
+        "category": "都市",
+        "intro": "晚清新旧冲突下的官场与都市世态。"
+      },
+      {
+        "title": "孽海花",
+        "displayTitle": "孽海花",
+        "author": "曾朴",
+        "category": "官场",
+        "intro": "以金雯青与傅彩云写晚清政局和情场。"
+      },
+      {
+        "title": "品花寶鑒",
+        "displayTitle": "品花宝鉴",
+        "author": "陈森",
+        "category": "言情",
+        "intro": "清代都市梨园与才子佳人故事。"
+      },
+      {
+        "title": "花月痕",
+        "displayTitle": "花月痕",
+        "author": "魏秀仁",
+        "category": "言情",
+        "intro": "韩荷生与杜采秋的爱情悲剧。"
+      },
+      {
+        "title": "恨海",
+        "displayTitle": "恨海",
+        "author": "吴趼人",
+        "category": "言情",
+        "intro": "庚子之乱中的婚约、离散与情海波澜。"
+      }
+    ]
+  },
+  {
+    "type": "gutenberg",
+    "name": "Project Gutenberg 中文",
     "enabled": true,
     "languages": [
       "zh"
     ],
     "limitPerRun": 1,
     "maxBookBytes": 8388608,
-    "name": "Project Gutenberg",
-    "topic": "fiction",
-    "type": "gutenberg"
+    "category": "其他"
   },
   {
-    "category": "其他",
+    "type": "internet-archive",
+    "name": "Internet Archive 中文",
+    "enabled": true,
+    "query": "mediatype:texts AND language:chi AND year:[1800 TO 1929] AND (rights:\"public domain\" OR licenseurl:*publicdomain*)",
+    "limitPerRun": 1,
+    "maxBookBytes": 8388608,
+    "category": "其他"
+  },
+  {
+    "type": "gutenberg",
+    "name": "Project Gutenberg 言情",
+    "enabled": true,
+    "languages": [
+      "en"
+    ],
+    "topic": "romance",
+    "limitPerRun": 1,
+    "maxBookBytes": 8388608,
+    "category": "言情"
+  },
+  {
+    "type": "gutenberg",
+    "name": "Project Gutenberg 官场",
+    "enabled": true,
+    "languages": [
+      "en"
+    ],
+    "topic": "political fiction",
+    "limitPerRun": 1,
+    "maxBookBytes": 8388608,
+    "category": "官场"
+  },
+  {
+    "type": "gutenberg",
+    "name": "Project Gutenberg 黑道",
+    "enabled": true,
+    "languages": [
+      "en"
+    ],
+    "topic": "mafia",
+    "limitPerRun": 1,
+    "maxBookBytes": 8388608,
+    "category": "黑道"
+  },
+  {
+    "type": "gutenberg",
+    "name": "Project Gutenberg 重生",
+    "enabled": true,
+    "languages": [
+      "en"
+    ],
+    "topic": "reincarnation",
+    "limitPerRun": 1,
+    "maxBookBytes": 8388608,
+    "category": "重生"
+  },
+  {
+    "type": "standard-ebooks",
+    "name": "Standard Ebooks",
     "enabled": true,
     "feedUrl": "https://standardebooks.org/feeds/atom/new-releases",
     "limitPerRun": 1,
-    "maxBookBytes": 12582912,
-    "name": "Standard Ebooks",
-    "type": "standard-ebooks"
+    "maxBookBytes": 8388608,
+    "category": "其他"
   },
   {
-    "category": "其他",
+    "type": "unglue",
+    "name": "Unglue.it 言情",
     "enabled": true,
+    "feedUrl": "https://unglue.it/api/opds/all/kw.Romance/?order_by=popular",
     "limitPerRun": 1,
-    "maxBookBytes": 12582912,
-    "name": "Internet Archive",
-    "query": "mediatype:texts AND language:chi AND year:[1800 TO 1929] AND (rights:\"public domain\" OR licenseurl:*publicdomain*)",
-    "type": "internet-archive"
+    "maxBookBytes": 8388608,
+    "category": "言情"
   },
   {
-    "category": "言情",
+    "type": "unglue",
+    "name": "Unglue.it 官场",
+    "enabled": true,
+    "feedUrl": "https://unglue.it/api/opds/all/kw.Political%20fiction/?order_by=popular",
+    "limitPerRun": 1,
+    "maxBookBytes": 8388608,
+    "category": "官场"
+  },
+  {
+    "type": "open-library",
+    "name": "Open Library 都市",
+    "enabled": true,
+    "query": "urban fiction",
+    "limitPerRun": 1,
+    "maxBookBytes": 8388608,
+    "category": "都市"
+  },
+  {
+    "type": "open-library",
+    "name": "Open Library 黑道",
+    "enabled": true,
+    "query": "mafia fiction",
+    "limitPerRun": 1,
+    "maxBookBytes": 8388608,
+    "category": "黑道"
+  },
+  {
+    "type": "open-library",
+    "name": "Open Library 重生",
+    "enabled": true,
+    "query": "reincarnation fiction",
+    "limitPerRun": 1,
+    "maxBookBytes": 8388608,
+    "category": "重生"
+  },
+  {
+    "type": "internet-archive",
+    "name": "Internet Archive 言情",
+    "enabled": true,
+    "query": "mediatype:texts AND language:eng AND subject:(romance OR \"love stories\") AND year:[1800 TO 1929] AND (rights:\"public domain\" OR licenseurl:*publicdomain*)",
+    "limitPerRun": 1,
+    "maxBookBytes": 8388608,
+    "category": "言情"
+  },
+  {
+    "type": "opds",
+    "name": "我的授权 OPDS",
     "enabled": false,
     "feedUrl": "https://example.com/catalog.opds",
-    "license": "以来源标注为准",
-    "limitPerRun": 2,
-    "maxBookBytes": 12582912,
-    "name": "我的授权 OPDS",
-    "type": "opds"
+    "limitPerRun": 1,
+    "maxBookBytes": 8388608,
+    "category": "言情",
+    "license": "以来源标注为准"
   },
   {
-    "category": "官场",
+    "type": "rss",
+    "name": "我的授权 RSS",
     "enabled": false,
     "feedUrl": "https://example.com/books.xml",
-    "license": "以来源标注为准",
-    "limitPerRun": 2,
-    "maxBookBytes": 12582912,
-    "name": "我的授权 RSS",
-    "type": "rss"
+    "limitPerRun": 1,
+    "maxBookBytes": 8388608,
+    "category": "官场",
+    "license": "以来源标注为准"
   }
 ]

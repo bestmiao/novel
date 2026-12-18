@@ -202,9 +202,25 @@ export async function syncSources(env, options = {}) {
   const sources = options.sources
     ? options.sources.map((source, index) => normalizeSource(source, index))
     : parseSourcesConfig(env.BOOK_SOURCES_JSON);
-  const summary = { startedAt: new Date().toISOString(), sources: [] };
+  const maxBooksPerRun = Math.min(20, Math.max(1, Number(options.maxBooksPerRun || env.BOOK_SYNC_MAX_BOOKS || 6) || 6));
+  const maxStorageBytes = Math.min(480 * 1024 * 1024, Math.max(10 * 1024 * 1024,
+    Number(options.maxStorageBytes || env.BOOK_SYNC_MAX_STORAGE_BYTES || 450 * 1024 * 1024) || 450 * 1024 * 1024));
+  const storage = await first(env, "SELECT COALESCE(SUM(total_bytes),0) AS bytes FROM content_objects").catch(() => ({ bytes: 0 }));
+  const summary = {
+    startedAt: new Date().toISOString(),
+    maxBooksPerRun,
+    storageBytesBefore: Number(storage?.bytes || 0),
+    sources: [],
+  };
+  if (summary.storageBytesBefore >= maxStorageBytes) {
+    summary.skippedReason = "storage-limit";
+    summary.finishedAt = new Date().toISOString();
+    return summary;
+  }
+  let importedThisRun = 0;
 
   for (const source of sources.filter((item) => item.enabled)) {
+    if (importedThisRun >= maxBooksPerRun) break;
     const key = sourceKey(source);
     const state = await first(env, "SELECT * FROM sync_state WHERE source_key=?", key);
     const result = { name: source.name, type: source.type, imported: 0, updated: 0, skipped: 0, errors: 0, examined: 0, books: [] };
@@ -213,7 +229,8 @@ export async function syncSources(env, options = {}) {
       const { candidates, nextCursor } = await listCandidates(source, state?.cursor || "1", fetchImpl);
       let reachedEnd = true;
       for (const candidate of candidates) {
-        if (result.imported + result.updated >= source.limitPerRun) { reachedEnd = false; break; }
+        if (result.imported + result.updated >= source.limitPerRun || importedThisRun >= maxBooksPerRun) { reachedEnd = false; break; }
+        if (result.examined >= source.maxExaminedPerRun) { reachedEnd = false; break; }
         result.examined++;
         const seen = await first(
           env,
@@ -230,7 +247,10 @@ export async function syncSources(env, options = {}) {
           const bookData = await downloadCandidate(candidate, source, fetchImpl);
           const imported = await importBook(env, bookData, { fetchImpl });
           if (imported.status === "skipped") result.skipped++;
-          else result[imported.status]++;
+          else {
+            result[imported.status]++;
+            importedThisRun++;
+          }
           result.books.push({ id: imported.bookId, title: candidate.title, status: imported.status, reason: imported.reason || "" });
           await recordSyncItem(env, candidate, imported.status, imported.bookId, imported.reason || "", imported.contentHash);
         } catch (error) {
