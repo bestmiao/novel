@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "novel",
+  "main": "src/index.js",
+  "compatibility_date": "2025-01-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "triggers": { "crons": ["17 3 * * *"] },
+  "vars": {
+    "SITE_NAME": "我的书架",
+    "BOOK_SOURCES_JSON": ""
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "novel-db",
+      "database_id": "dbd2aa5f-b0ef-49fe-bc57-6f3428dbc63e",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

@@ -1,0 +1,191 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import worker from "../src/index.js";
+import { importBook, syncSources } from "../src/sync.js";
+import { createLocalEnv, inlineSql } from "../scripts/lib/storage.mjs";
+import { CONTENT_CHUNK_BYTES } from "../src/storage.js";
+import { makeEpub } from "./helpers.mjs";
+
+function tempEnv(t) {
+  const dir = mkdtempSync(join(tmpdir(), "novel-env-"));
+  const env = createLocalEnv(dir);
+  env.SITE_NAME = "我的书架";
+  t.after(() => {
+    env.DB.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return env;
+}
+
+async function seed(env) {
+  return importBook(env, {
+    title: "长安夜话",
+    author: "林青",
+    category: "历史",
+    intro: "雨夜长安，旧案重开。",
+    status: "连载中",
+    sourceType: "demo",
+    sourceId: "demo-1",
+    sourceName: "原创演示",
+    license: "原创演示文本",
+    chapters: [
+      { title: "第一章 夜雨入城", content: "雨从傍晚开始下。\n\n沈照站在茶楼檐下。" },
+      { title: "第二章 茶楼旧约", content: "来人摘下斗笠。\n\n桌上放着一枚铜钥匙。" },
+    ],
+  });
+}
+
+test("导入正文 gzip 压缩并可通过 Worker API 阅读", async (t) => {
+  const env = tempEnv(t);
+  const longChapter = "这是用于验证压缩存储的原创正文。".repeat(500);
+  const imported = await importBook(env, {
+    title: "压缩测试",
+    author: "测试作者",
+    category: "玄幻",
+    chapters: [{ title: "第一章", content: longChapter }],
+  });
+  assert.ok(imported.compressedBytes < imported.rawBytes / 3);
+
+  const coverData = Uint8Array.from({ length: CONTENT_CHUNK_BYTES * 2 + 123 }, (_, i) => i % 251);
+  const withCover = await importBook(env, {
+    title: "封面分块测试",
+    author: "测试作者",
+    category: "玄幻",
+    cover: { data: coverData, type: "image/jpeg", name: "cover.jpg" },
+    chapters: [{ title: "第一章", content: "原创封面测试正文。".repeat(30) }],
+  });
+  const chunkRows = (await env.DB.prepare(
+    "SELECT MAX(byte_length) AS max_chunk, COUNT(*) AS chunks FROM content_chunks",
+  ).all()).results[0];
+  assert.ok(chunkRows.max_chunk <= CONTENT_CHUNK_BYTES);
+  assert.ok(chunkRows.chunks >= 3);
+  assert.ok(inlineSql("INSERT INTO content_chunks VALUES (?)", [new Uint8Array(CONTENT_CHUNK_BYTES)]).length < 100000);
+  const storedCover = await worker.fetch(new Request(`https://novel.test/cover/${withCover.bookId}`), env, {});
+  assert.equal(storedCover.headers.get("content-type"), "image/jpeg");
+  assert.deepEqual(new Uint8Array(await storedCover.arrayBuffer()), coverData);
+
+  const seeded = await seed(env);
+  const home = await worker.fetch(new Request("https://novel.test/"), env, {});
+  assert.equal(home.status, 200);
+  const html = await home.text();
+  assert.match(html, /我的书架/);
+  assert.match(html, /继续阅读/);
+  assert.doesNotMatch(html, /后台管理|管理员登录|上传小说/);
+
+  const list = await (await worker.fetch(new Request("https://novel.test/api/books?q=长安&category=历史"), env, {})).json();
+  assert.equal(list.total, 1);
+  assert.equal(list.books[0].sourceName, "原创演示");
+
+  const detail = await (await worker.fetch(new Request(`https://novel.test/api/books/${seeded.bookId}`), env, {})).json();
+  assert.equal(detail.book.license, "原创演示文本");
+
+  const chapters = await (await worker.fetch(new Request(`https://novel.test/api/books/${seeded.bookId}/chapters`), env, {})).json();
+  assert.equal(chapters.chapters.length, 2);
+
+  const chapter = await (await worker.fetch(
+    new Request(`https://novel.test/api/books/${seeded.bookId}/chapters/0`),
+    env,
+    { waitUntil() {} },
+  )).json();
+  assert.match(chapter.chapter.content, /夜雨|雨从傍晚/);
+  assert.equal(chapter.next.idx, 1);
+
+  const cover = await worker.fetch(new Request(`https://novel.test/cover/${seeded.bookId}`), env, {});
+  assert.match(cover.headers.get("content-type"), /image\/svg\+xml/);
+
+  const health = await (await worker.fetch(new Request("https://novel.test/api/health"), env, {})).json();
+  assert.equal(health.ok, true);
+  assert.equal(health.books, 3);
+  assert.ok(health.storage.bytes > 0);
+  assert.ok(health.storage.chunks >= 3);
+
+  assert.equal((await worker.fetch(new Request("https://novel.test/admin"), env, {})).status, 404);
+  assert.equal((await worker.fetch(new Request("https://novel.test/api/books", { method: "POST" }), env, {})).status, 405);
+});
+
+test("公开书源定时同步去重：Gutenberg + Standard Ebooks + IA", async (t) => {
+  const env = tempEnv(t);
+  const epub = makeEpub();
+  const fetchImpl = async (url) => {
+    const href = String(url);
+    if (href.includes("gutendex.com")) {
+      return Response.json({
+        next: null,
+        results: [{
+          id: 123,
+          title: "Gutenberg Public Book",
+          copyright: false,
+          authors: [{ name: "Public Author" }],
+          subjects: ["Fiction"],
+          formats: { "text/plain; charset=utf-8": "https://example.com/gutenberg.txt" },
+        }],
+      });
+    }
+    if (href.includes("standardebooks.org/feeds")) {
+      return new Response(`<feed><entry><id>https://standardebooks.org/ebooks/test</id><title>Standard Public Book</title>
+        <author><name>Classic Author</name></author><summary>Public domain.</summary>
+        <link rel="enclosure" type="application/epub+zip" href="https://standardebooks.org/downloads/test.epub"/>
+        </entry></feed>`, { headers: { "content-type": "application/atom+xml" } });
+    }
+    if (href.includes("standardebooks.org/downloads")) {
+      assert.match(href, /source=feed/);
+      return new Response(epub, { headers: { "content-type": "application/epub+zip" } });
+    }
+    if (href.includes("archive.org/advancedsearch.php")) {
+      return Response.json({ response: { numFound: 1, docs: [{
+        identifier: "public-book",
+        title: "Archive Public Book",
+        creator: "Archive Author",
+        rights: "Public Domain",
+      }] } });
+    }
+    if (href.includes("archive.org/metadata/public-book")) {
+      return Response.json({
+        metadata: { title: "Archive Public Book", creator: "Archive Author", rights: "Public Domain" },
+        files: [{ name: "public-book_djvu.txt", size: "2000" }],
+      });
+    }
+    if (href.includes("archive.org/download/public-book")) {
+      return new Response(`第一章 公共领域\n${"这是公共领域测试正文。".repeat(30)}`);
+    }
+    if (href.includes("example.com/gutenberg.txt")) {
+      return new Response(`Chapter 1 Beginning\n${"Public domain chapter text. ".repeat(30)}`);
+    }
+    throw new Error(`unexpected fetch ${href}`);
+  };
+
+  const sources = [
+    { type: "gutenberg", name: "Project Gutenberg", languages: ["en"], limitPerRun: 1 },
+    { type: "standard-ebooks", name: "Standard Ebooks", limitPerRun: 1 },
+    { type: "internet-archive", name: "Internet Archive", query: "mediatype:texts", limitPerRun: 1 },
+  ];
+  const first = await syncSources(env, { sources, fetchImpl });
+  assert.deepEqual(first.sources.map((s) => s.imported), [1, 1, 1]);
+  assert.deepEqual(first.sources.map((s) => s.errors), [0, 0, 0]);
+
+  const second = await syncSources(env, { sources, fetchImpl });
+  assert.deepEqual(second.sources.map((s) => s.imported), [0, 0, 0]);
+  assert.deepEqual(second.sources.map((s) => s.skipped), [1, 1, 1]);
+
+  const rows = (await env.DB.prepare("SELECT title,source_name,license,chapter_count FROM books ORDER BY title").all()).results;
+  assert.equal(rows.length, 3);
+  assert.ok(rows.every((row) => row.chapter_count > 0 && row.license));
+});
+
+test("同名同作者不同来源不重复导入", async (t) => {
+  const env = tempEnv(t);
+  const base = {
+    title: "同一本书",
+    author: "同一作者",
+    category: "经典",
+    chapters: [{ title: "第一章", content: "原创正文。".repeat(20) }],
+  };
+  const first = await importBook(env, { ...base, sourceType: "gutenberg", sourceId: "1" });
+  const second = await importBook(env, { ...base, sourceType: "internet-archive", sourceId: "abc" });
+  assert.equal(first.status, "imported");
+  assert.equal(second.status, "skipped");
+  assert.equal(second.reason, "duplicate-title-author");
+});

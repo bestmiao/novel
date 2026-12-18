@@ -1,0 +1,26 @@
+{
+  "description": "Cloudflare Workers + D1 小说阅读站（读者端 + 本地导入 + 公开书源定时同步）",
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "name": "novel",
+  "private": true,
+  "scripts": {
+    "books": "node scripts/books.mjs",
+    "check": "node --check src/index.js && node --check src/ui.js && node --check src/text.js && node --check src/sources.js && node --check src/storage.js && node --check scripts/books.mjs && node --check scripts/sync-sources.mjs && node --test",
+    "db:migrate:local": "wrangler d1 migrations apply novel-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply novel-db --remote",
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "import": "node scripts/books.mjs import",
+    "seed:demo": "node scripts/books.mjs seed-demo",
+    "sync:sources": "node scripts/sync-sources.mjs",
+    "test": "node --test",
+    "deploy:cf": "npm run db:migrate:remote && wrangler deploy"
+  },
+  "type": "module",
+  "version": "1.0.0"
+}

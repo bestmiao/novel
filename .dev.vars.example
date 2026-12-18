@@ -1,0 +1,2 @@
+# 本地开发可选：覆盖公开书源配置（JSON 数组，格式见 sources.example.json）
+# BOOK_SOURCES_JSON=[{"type":"gutenberg","enabled":true,"languages":["zh"],"limitPerRun":1}]
