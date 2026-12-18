@@ -5,19 +5,15 @@ import { pathToFileURL } from "node:url";
 import { decodeTextBytes, parseEpub, splitChapters } from "../src/text.js";
 import { importBook } from "../src/sync.js";
 import { createLocalEnv, createRemoteEnv, createWranglerLocalEnv } from "./lib/storage.mjs";
-import { normalizeAudience, resolveCategoryAndAudience } from "../src/categories.js";
+import { resolveCategory } from "../src/categories.js";
 
 const ROOT = resolve(import.meta.dirname, "..");
 
 const DEMO_BOOKS = [
-  { file: "chang-an-ye-hua.txt", title: "长安夜话", author: "林青", category: "官场", audience: "male", intro: "雨夜长安，旧案重开。少年掌柜与女捕快追查官场跨越十年的秘密。", status: "连载中", color: "#0f766e" },
-  { file: "shan-hai-shi-yi.txt", title: "山海拾遗", author: "林青", category: "重生", audience: "male", intro: "重生回到海边小镇，一封旧信牵出山与海之间失落的路。", status: "已完结", color: "#7c3f21" },
-  { file: "xing-he-yuan-zheng.txt", title: "星河远征", author: "顾远", category: "都市", audience: "male", intro: "都市深夜的信号站收到一条从未记录过的航线，邀请众人走向无声星域。", status: "连载中", color: "#274c77" },
-  { file: "ren-jian-yan-huo.txt", title: "人间烟火", author: "苏晚", category: "现代言情", audience: "female", intro: "老巷尽头的面馆，收留每一个深夜归人，也收留一段慢慢靠近的感情。", status: "已完结", color: "#9a3412" },
-  { file: "jin-se-wei-yang.txt", title: "锦瑟未央", author: "沈清辞", category: "古代言情", audience: "female", intro: "上元灯会初逢，旧婚约重提。她想退婚，他却想陪她再看一次灯。", status: "连载中", color: "#9f1239" },
-  { file: "wan-feng-yu-ni.txt", title: "晚风与你", author: "苏念", category: "甜宠", audience: "female", intro: "深夜咖啡馆、雨天的一把伞，和一杯记得她口味的热可可。", status: "已完结", color: "#be185d" },
-  { file: "chun-ri-xin-xiang.txt", title: "春日信箱", author: "林小满", category: "青春校园", audience: "female", intro: "旧信箱里的无名信，牵出同桌藏了很久的秘密。", status: "连载中", color: "#15803d" },
-  { file: "ta-de-xin-gong-pai.txt", title: "她的新工牌", author: "唐宜", category: "职场", audience: "female", intro: "从弄丢工牌的新人，到写下自己名字的项目骨干。", status: "已完结", color: "#7c3aed" },
+  { file: "chang-an-ye-hua.txt", title: "长安夜话", author: "林青", category: "官场", intro: "雨夜长安，旧案重开。少年掌柜与女捕快追查官场跨越十年的秘密。", status: "连载中", color: "#0f766e" },
+  { file: "shan-hai-shi-yi.txt", title: "山海拾遗", author: "林青", category: "重生", intro: "重生回到海边小镇，一封旧信牵出山与海之间失落的路。", status: "已完结", color: "#7c3f21" },
+  { file: "xing-he-yuan-zheng.txt", title: "星河远征", author: "顾远", category: "都市", intro: "都市深夜的信号站收到一条从未记录过的航线，邀请众人走向无声星域。", status: "连载中", color: "#274c77" },
+  { file: "ren-jian-yan-huo.txt", title: "人间烟火", author: "苏晚", category: "言情", intro: "老巷尽头的面馆，收留每一个深夜归人，也收留一段慢慢靠近的感情。", status: "已完结", color: "#9a3412" },
 ];
 
 export function parseArgs(argv) {
@@ -72,19 +68,18 @@ export async function parseLocalBook(file, options = {}) {
   }
   const title = options.title || parsed.title || basename(path, ext);
   const intro = options.intro || parsed.intro || "";
-  const { category, audience } = resolveCategoryAndAudience({
+  const category = resolveCategory({
     category: options.category || parsed.subjects?.[0],
-    audience: options.audience,
     subjects: parsed.subjects || [],
     intro,
     title,
   });
+  if (category === "其他") throw new Error("分类只能是都市、重生、官场、言情，请用 --category 指定");
   return {
     id: options.id || undefined,
     title,
     author: options.author || parsed.author || "佚名",
     category,
-    audience,
     intro,
     status: options.status || "连载中",
     color: options.color || undefined,
@@ -148,11 +143,11 @@ async function commandSeedDemo(options) {
 
 async function commandList(options) {
   const { env, label } = targetEnv(options);
-  const rows = await queryAll(env, "SELECT id,title,author,category,audience,chapter_count,published,source_name,updated_at FROM books ORDER BY updated_at DESC");
+  const rows = await queryAll(env, "SELECT id,title,author,category,chapter_count,published,source_name,updated_at FROM books ORDER BY updated_at DESC");
   console.log(label);
   if (!rows.length) console.log("暂无小说");
   for (const row of rows) {
-    console.log(`${row.published ? "已发布" : "草稿"}  ${row.title}  ${row.author}  ${row.audience === "female" ? "女频" : row.audience === "male" ? "男频" : "通用"}·${row.category}  ${row.chapter_count}章  ${row.id}  ${row.source_name || ""}`);
+    console.log(`${row.published ? "已发布" : "草稿"}  ${row.title}  ${row.author}  ${row.category}  ${row.chapter_count}章  ${row.id}  ${row.source_name || ""}`);
   }
   env.DB.close?.();
 }
@@ -174,26 +169,23 @@ async function commandUpdate(positional, options) {
     title: options.title,
     author: options.author,
     category: options.category,
-    audience: options.audience === undefined ? undefined : normalizeAudience(options.audience),
     intro: options.intro,
     status: options.status,
     color: options.color,
     license: options.license,
   };
   let entries = Object.entries(fields).filter(([, value]) => value !== undefined && value !== true);
-  if (!entries.length) throw new Error("没有要更新的字段，可用 --title --author --category --audience --intro --status --color --license");
+  if (!entries.length) throw new Error("没有要更新的字段，可用 --title --author --category --intro --status --color --license");
   const { env, label } = targetEnv(options);
-  if (fields.category !== undefined || fields.audience !== undefined) {
-    const existing = await queryFirst(env, "SELECT title,author,category,audience,intro FROM books WHERE id=?", id);
+  if (fields.category !== undefined) {
+    const existing = await queryFirst(env, "SELECT title,author,category,intro FROM books WHERE id=?", id);
     if (!existing) throw new Error(`小说不存在：${id}`);
-    const resolved = resolveCategoryAndAudience({
-      category: fields.category ?? existing.category,
-      audience: fields.audience ?? existing.audience,
+    fields.category = resolveCategory({
+      category: fields.category,
       title: fields.title ?? existing.title,
       intro: fields.intro ?? existing.intro,
     });
-    fields.category = resolved.category;
-    fields.audience = resolved.audience;
+    if (fields.category === "其他") throw new Error("分类只能是都市、重生、官场、言情");
     entries = Object.entries(fields).filter(([, value]) => value !== undefined && value !== true);
   }
   const sql = `UPDATE books SET ${entries.map(([key]) => `${key}=?`).join(",")}, updated_at=? WHERE id=?`;
@@ -235,8 +227,8 @@ function help() {
   console.log(`小说本地管理脚本（无后台页面）
 
 导入 TXT/EPUB：
-  npm run import -- ./book.epub --remote --audience 男频 --category 都市
-  npm run import -- ./book.txt --remote --title 书名 --author 作者 --audience 女频 --category 现代言情 --cover ./cover.jpg
+  npm run import -- ./book.epub --remote --category 都市
+  npm run import -- ./book.txt --remote --title 书名 --author 作者 --category 言情 --cover ./cover.jpg
   npm run import -- ./book.txt --dry-run
 
 演示数据：
@@ -245,7 +237,7 @@ function help() {
 
 管理：
   npm run books -- list --remote
-  npm run books -- update <id> --remote --audience 女频 --category 古代言情 --status 已完结
+  npm run books -- update <id> --remote --category 言情 --status 已完结
   npm run books -- publish <id> --remote
   npm run books -- unpublish <id> --remote
   npm run books -- delete <id> --remote

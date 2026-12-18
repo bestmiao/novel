@@ -3,10 +3,7 @@
 Cloudflare Workers + D1 小说阅读站（D1-only）。**只有读者端，没有后台管理页面、管理员登录或网页上传。**
 
 - 首页书架、搜索、继续阅读、热门推荐
-- 首页分「全部 / 男频 / 女频」，分类完整展示：
-  - 男频：都市、重生、官场、言情
-  - 女频：言情、古代言情、现代言情、青春校园、职场、家庭、穿越、重生、甜宠、虐恋、都市、历史、悬疑、灵异、奇幻
-  - 通用：经典、其他（女频筛选时会显示；男频严格只显示上面四类）
+- 分类只有男频四类：都市、重生、官场、言情（首页可按全部或单类筛选）
 - 小说详情、来源/授权标注、章节目录
 - 阅读页：字号、夜间模式、本章进度、上一章/下一章
 - 本地书架与阅读进度保存在浏览器 `localStorage`
@@ -109,12 +106,11 @@ npm run import -- ./book.txt --dry-run --title 书名 --author 作者
 导入远程 D1：
 
 ```bash
-npm run import -- ./book.epub --remote --audience 男频 --category 都市
+npm run import -- ./book.epub --remote --category 都市
 npm run import -- ./book.txt --remote \
   --title 书名 \
   --author 作者 \
-  --audience 女频 \
-  --category 现代言情 \
+  --category 言情 \
   --intro "小说简介" \
   --status 已完结 \
   --cover ./cover.jpg
@@ -126,7 +122,7 @@ npm run import -- ./book.txt --remote \
 
 ```bash
 npm run books -- list --remote
-npm run books -- update <小说ID> --remote --audience 女频 --category 古代言情 --status 已完结
+npm run books -- update <小说ID> --remote --category 言情 --status 已完结
 npm run books -- publish <小说ID> --remote
 npm run books -- unpublish <小说ID> --remote
 npm run books -- delete <小说ID> --remote
@@ -150,7 +146,7 @@ npm run books -- delete <小说ID> --remote
 2. 书名 + 作者
 3. 正文 SHA-256 内容哈希
 
-每本书详情页会显示来源和授权。同步状态可通过 `/api/health` 查看。公开书源的英文/中文主题会自动映射到站内分类，例如 `romance`→言情、`historical romance`→古代言情、`political fiction`→官场、`erotic fiction` / 情欲→男频言情、`mystery`→悬疑；已删除的男频主题（如玄幻、仙侠、科幻）归入其他；书源配置也可显式写 `"audience": "male"` / `"female"` / `"general"` 和 `"category"`。
+每本书详情页会显示来源和授权。同步状态可通过 `/api/health` 查看。公开书源的英文/中文主题会自动映射到站内四类，例如 `romance` / `historical romance`→言情、`political fiction`→官场、`erotic fiction` / 情欲→言情、穿越→重生、职场/家庭→都市；无法归入都市、重生、官场、言情的书会跳过，不进站内。书源配置可显式写 `"category"`（只能是四类之一）。
 
 ### 修改书源配置
 
@@ -189,8 +185,7 @@ OPDS/RSS 只应填写公开或已获授权的来源。程序会拒绝其他自�
   "feedUrl": "https://example.com/catalog.opds",
   "limitPerRun": 2,
   "maxBookBytes": 12582912,
-  "audience": "female",
-  "category": "现代言情",
+  "category": "言情",
   "license": "以来源标注为准"
 }
 ```

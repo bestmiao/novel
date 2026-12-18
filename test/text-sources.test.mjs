@@ -29,10 +29,10 @@ test("本地脚本解析 TXT/EPUB", async () => {
   try {
     const txt = join(dir, "book.txt");
     writeFileSync(txt, `第一章 开始\n${"正文。".repeat(50)}\n第二章 继续\n${"正文。".repeat(50)}`);
-    assert.equal((await parseLocalBook(txt, { title: "本地书" })).chapters.length, 2);
+    assert.equal((await parseLocalBook(txt, { title: "本地书", category: "都市" })).chapters.length, 2);
     const epub = join(dir, "book.epub");
     writeFileSync(epub, makeEpub());
-    assert.equal((await parseLocalBook(epub)).title, "测试小说");
+    assert.equal((await parseLocalBook(epub, { category: "都市" })).title, "测试小说");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -60,7 +60,7 @@ test("Gutenberg 只列 copyright=false 并下载纯文本", async () => {
       return Response.json({
         next: null,
         results: [
-          { id: 1, title: "Public Book", copyright: false, authors: [{ name: "Author" }], subjects: ["Fiction"], formats: { "text/plain; charset=utf-8": "https://example.com/1.txt", "image/jpeg": "https://example.com/1.jpg" } },
+          { id: 1, title: "Public Book", copyright: false, authors: [{ name: "Author" }], subjects: ["Romance"], formats: { "text/plain; charset=utf-8": "https://example.com/1.txt", "image/jpeg": "https://example.com/1.jpg" } },
           { id: 2, title: "Copyrighted", copyright: true, authors: [], formats: { "text/plain": "https://example.com/2.txt" } },
         ],
       });
@@ -79,7 +79,7 @@ test("Internet Archive 无明确授权时跳过", async () => {
   const candidate = {
     sourceType: "internet-archive", sourceId: "unknown", sourceName: "Internet Archive",
     sourceUrl: "https://archive.org/details/unknown", title: "Unknown", author: "",
-    category: "经典", intro: "", coverUrl: "", downloadUrl: "https://archive.org/metadata/unknown", format: "ia-metadata",
+    category: "其他", intro: "", coverUrl: "", downloadUrl: "https://archive.org/metadata/unknown", format: "ia-metadata",
   };
   const fetchImpl = async () => Response.json({ metadata: { title: "Unknown" }, files: [{ name: "unknown_djvu.txt", size: "1000" }] });
   await assert.rejects(() => downloadCandidate(candidate, { type: "internet-archive" }, fetchImpl), /未明确标注/);

@@ -1,7 +1,7 @@
 import { countWords, gzipText, makeBookId, packChapters, sha256Hex } from "./text.js";
 import { downloadCandidate, fetchLimited, listCandidates, normalizeSource, parseSourcesConfig, SkipBookError, sourceKey } from "./sources.js";
 import { deleteContentObjects, MAX_COVER_BYTES, putContentObject } from "./storage.js";
-import { resolveCategoryAndAudience } from "./categories.js";
+import { resolveCategory } from "./categories.js";
 
 const COLORS = ["#0f766e", "#7c3f21", "#274c77", "#9a3412", "#365314", "#6d28d9", "#9f1239", "#155e75"];
 
@@ -117,7 +117,9 @@ export async function importBook(env, input, options = {}) {
   const now = new Date().toISOString();
   const wordCount = chapters.reduce((sum, chapter) => sum + countWords(chapter.content), 0);
   const published = input.published === false ? 0 : 1;
-  const { category, audience } = resolveCategoryAndAudience(input);
+  const category = resolveCategory(input);
+  if (category === "其他") throw new SkipBookError("分类只能是都市、重生、官场、言情");
+  const audience = "male";
   const statements = [
     env.DB.prepare(`INSERT INTO books (
       id,title,author,category,audience,intro,status,cover_key,cover_type,color,word_count,chapter_count,views,published,

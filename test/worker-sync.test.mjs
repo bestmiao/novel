@@ -25,7 +25,6 @@ async function seed(env) {
     title: "长安夜话",
     author: "林青",
     category: "官场",
-    audience: "male",
     intro: "雨夜长安，官场旧案重开。",
     status: "连载中",
     sourceType: "demo",
@@ -46,7 +45,6 @@ test("导入正文 gzip 压缩并可通过 Worker API 阅读", async (t) => {
     title: "压缩测试",
     author: "测试作者",
     category: "都市",
-    audience: "male",
     chapters: [{ title: "第一章", content: longChapter }],
   });
   assert.ok(imported.compressedBytes < imported.rawBytes / 3);
@@ -56,7 +54,6 @@ test("导入正文 gzip 压缩并可通过 Worker API 阅读", async (t) => {
     title: "封面分块测试",
     author: "测试作者",
     category: "都市",
-    audience: "male",
     cover: { data: coverData, type: "image/jpeg", name: "cover.jpg" },
     chapters: [{ title: "第一章", content: "原创封面测试正文。".repeat(30) }],
   });
@@ -76,10 +73,12 @@ test("导入正文 gzip 压缩并可通过 Worker API 阅读", async (t) => {
   const html = await home.text();
   assert.match(html, /我的书架/);
   assert.match(html, /继续阅读/);
-  assert.match(html, /男频/);
-  assert.match(html, /女频/);
-  assert.match(html, /古代言情/);
-  assert.match(html, /青春校园/);
+  assert.match(html, /男频分类/);
+  assert.match(html, /都市/);
+  assert.match(html, /重生/);
+  assert.match(html, /官场/);
+  assert.match(html, /言情/);
+  assert.doesNotMatch(html, /女频|古代言情|现代言情|青春校园|甜宠|虐恋/);
   assert.doesNotMatch(html, /后台管理|管理员登录|上传小说/);
 
   const list = await (await worker.fetch(new Request("https://novel.test/api/books?q=长安&category=官场"), env, {})).json();
@@ -90,18 +89,18 @@ test("导入正文 gzip 压缩并可通过 Worker API 阅读", async (t) => {
     title: "锦瑟未央",
     author: "沈清辞",
     category: "古代言情",
-    audience: "female",
     chapters: [{ title: "第一章 锦瑟初逢", content: "上元灯会那夜，她遇见了他。".repeat(20) }],
   });
-  const femaleList = await (await worker.fetch(new Request("https://novel.test/api/books?audience=female&category=古代言情"), env, {})).json();
-  assert.equal(femaleList.total, 1);
-  assert.equal(femaleList.books[0].audienceLabel, "女频");
-  assert.ok(femaleList.categories.includes("现代言情"));
-  assert.ok(femaleList.categories.includes("甜宠"));
-  const maleList = await (await worker.fetch(new Request("https://novel.test/api/books?audience=male&category=古代言情"), env, {})).json();
-  assert.equal(maleList.total, 0);
-  assert.deepEqual(maleList.categories, ["都市", "重生", "官场", "言情"]);
-  assert.deepEqual(maleList.categoryGroups.male, ["都市", "重生", "官场", "言情"]);
+  const listAll = await (await worker.fetch(new Request("https://novel.test/api/books"), env, {})).json();
+  assert.deepEqual(listAll.categories, ["都市", "重生", "官场", "言情"]);
+  assert.deepEqual(listAll.allCategories, ["都市", "重生", "官场", "言情"]);
+  assert.equal("audience" in listAll, false);
+  assert.equal("categoryGroups" in listAll, false);
+  assert.ok(listAll.books.every((book) => ["都市", "重生", "官场", "言情"].includes(book.category)));
+  assert.ok(listAll.books.every((book) => !("audience" in book) && !("audienceLabel" in book)));
+  const yanqingList = await (await worker.fetch(new Request("https://novel.test/api/books?category=古代言情"), env, {})).json();
+  assert.equal(yanqingList.total, 1);
+  assert.equal(yanqingList.books[0].category, "言情");
 
   const detail = await (await worker.fetch(new Request(`https://novel.test/api/books/${seeded.bookId}`), env, {})).json();
   assert.equal(detail.book.license, "原创演示文本");
@@ -143,14 +142,14 @@ test("公开书源定时同步去重：Gutenberg + Standard Ebooks + IA", async 
           title: "Gutenberg Public Book",
           copyright: false,
           authors: [{ name: "Public Author" }],
-          subjects: ["Fiction"],
+          subjects: ["Romance"],
           formats: { "text/plain; charset=utf-8": "https://example.com/gutenberg.txt" },
         }],
       });
     }
     if (href.includes("standardebooks.org/feeds")) {
       return new Response(`<feed><entry><id>https://standardebooks.org/ebooks/test</id><title>Standard Public Book</title>
-        <author><name>Classic Author</name></author><summary>Public domain.</summary>
+        <author><name>Classic Author</name></author><summary>Public domain.</summary><category>Urban fiction</category>
         <link rel="enclosure" type="application/epub+zip" href="https://standardebooks.org/downloads/test.epub"/>
         </entry></feed>`, { headers: { "content-type": "application/atom+xml" } });
     }
@@ -164,11 +163,12 @@ test("公开书源定时同步去重：Gutenberg + Standard Ebooks + IA", async 
         title: "Archive Public Book",
         creator: "Archive Author",
         rights: "Public Domain",
+        subject: ["Political fiction"],
       }] } });
     }
     if (href.includes("archive.org/metadata/public-book")) {
       return Response.json({
-        metadata: { title: "Archive Public Book", creator: "Archive Author", rights: "Public Domain" },
+        metadata: { title: "Archive Public Book", creator: "Archive Author", rights: "Public Domain", subject: ["Political fiction"] },
         files: [{ name: "public-book_djvu.txt", size: "2000" }],
       });
     }
@@ -204,7 +204,7 @@ test("同名同作者不同来源不重复导入", async (t) => {
   const base = {
     title: "同一本书",
     author: "同一作者",
-    category: "经典",
+    category: "都市",
     chapters: [{ title: "第一章", content: "原创正文。".repeat(20) }],
   };
   const first = await importBook(env, { ...base, sourceType: "gutenberg", sourceId: "1" });

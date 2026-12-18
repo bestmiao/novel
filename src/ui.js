@@ -1,4 +1,4 @@
-import { AUDIENCES, CATEGORY_GROUPS } from "./categories.js";
+import { CATEGORIES } from "./categories.js";
 
 export function renderApp(siteName = "我的书架") {
   const safeName = String(siteName).replace(/[<>&"]/g, "");
@@ -19,7 +19,7 @@ a{color:inherit;text-decoration:none}button,input,select{font:inherit}button{cur
 .hero{padding:28px 0 8px}.hero h1{font-size:clamp(30px,5vw,52px);line-height:1.08;margin:0}.hero p{color:var(--muted);font-size:16px}
 .searchbar{display:flex;gap:10px;margin:22px 0 14px}.searchbar input{flex:1;min-width:0;border:1px solid var(--line);background:#fff;border-radius:999px;padding:15px 20px;outline:none;box-shadow:var(--shadow)}.searchbar input:focus{border-color:var(--brand)}
 .btn{border:0;border-radius:999px;padding:12px 20px;background:var(--brand);color:#fff;font-weight:800;display:inline-flex;align-items:center;justify-content:center;gap:8px}.btn:hover{background:var(--brand2)}.btn.secondary{background:#fff;color:var(--brand);border:1px solid #b9d5cf}.btn.ghost{background:var(--soft);color:var(--brand2)}.btn:disabled{opacity:.45;cursor:not-allowed}
-.audience-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:5px;margin:4px 0 12px;box-shadow:var(--shadow)}.audience-tab{border:0;background:transparent;color:var(--muted);border-radius:999px;padding:10px 14px;font-weight:900}.audience-tab.active{background:var(--brand);color:#fff}.category-label{font-size:13px;color:var(--muted);font-weight:800;margin:2px 2px 6px}
+.category-label{font-size:13px;color:var(--muted);font-weight:800;margin:2px 2px 6px}
 .chips{display:flex;gap:9px;overflow-x:auto;padding:4px 0 12px;scrollbar-width:none}.chip{white-space:nowrap;border:1px solid var(--line);background:#fff;color:var(--muted);padding:8px 15px;border-radius:999px;font-weight:700}.chip.active{background:var(--brand);border-color:var(--brand);color:#fff}
 .section{margin-top:28px}.section-head{display:flex;align-items:end;justify-content:space-between;gap:16px;margin-bottom:15px}.section-head h2{margin:0;font-size:24px}.section-head span{color:var(--muted);font-size:14px}
 .continue-card{background:linear-gradient(135deg,#e0efeb,#fff);border:1px solid #cfe3de;border-radius:24px;padding:16px;display:flex;gap:16px;align-items:center;box-shadow:var(--shadow)}
@@ -55,8 +55,7 @@ a{color:inherit;text-decoration:none}button,input,select{font:inherit}button{cur
 <div class="toast" id="toast"></div>
 <script>
 const SITE_NAME=${JSON.stringify(safeName)};
-const AUDIENCES=${JSON.stringify(AUDIENCES)};
-const CATEGORY_GROUPS=${JSON.stringify(CATEGORY_GROUPS)};
+const CATEGORIES=${JSON.stringify(CATEGORIES)};
 const app=document.getElementById('app');
 const store={
   get(key,fallback){try{return JSON.parse(localStorage.getItem('novel:'+key))??fallback}catch{return fallback}},
@@ -65,7 +64,7 @@ const store={
 let shelf=store.get('shelf',{});
 let progress=store.get('progress',{});
 let settings=store.get('settings',{fontSize:20,night:false});
-let homeState={q:'',audience:'all',category:'全部',offset:0,books:[],categories:['全部']};
+let homeState={q:'',category:'全部',offset:0,books:[],categories:['全部',...CATEGORIES]};
 let detailState={chapters:[],order:'desc',shown:200,filter:''};
 let readerCleanup=null;
 
@@ -80,20 +79,20 @@ function header(active){return '<header class="topbar"><div class="topbar-inner"
 function cover(book,cls=''){return '<img class="cover '+cls+'" loading="lazy" src="/cover/'+encodeURIComponent(book.id)+'" alt="'+esc(book.title)+'封面">'}
 function latestProgress(){return Object.values(progress).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0))[0]}
 function saveProgress(book,chapter,percent){
-  progress[book.id]={book:{id:book.id,title:book.title,author:book.author,category:book.category,audience:book.audience,audienceLabel:book.audienceLabel,chapterCount:book.chapterCount},chapterIndex:chapter.idx,chapterTitle:chapter.title,percent:Math.round(percent||0),updatedAt:Date.now()};
+  progress[book.id]={book:{id:book.id,title:book.title,author:book.author,category:book.category,chapterCount:book.chapterCount},chapterIndex:chapter.idx,chapterTitle:chapter.title,percent:Math.round(percent||0),updatedAt:Date.now()};
   store.set('progress',progress);
 }
 function toggleShelf(book){
-  if(shelf[book.id]){delete shelf[book.id];toast('已移出书架')}else{shelf[book.id]={id:book.id,title:book.title,author:book.author,category:book.category,audience:book.audience,audienceLabel:book.audienceLabel,chapterCount:book.chapterCount,addedAt:Date.now()};toast('已加入书架')}
+  if(shelf[book.id]){delete shelf[book.id];toast('已移出书架')}else{shelf[book.id]={id:book.id,title:book.title,author:book.author,category:book.category,chapterCount:book.chapterCount,addedAt:Date.now()};toast('已加入书架')}
   store.set('shelf',shelf);
 }
 function bookCard(book){
-  return '<article class="book-card"><a href="#/book/'+encodeURIComponent(book.id)+'">'+cover(book)+'<h3>'+esc(book.title)+'</h3></a><div class="meta">'+esc(book.author||'佚名')+' · '+esc(book.category||'其他')+'<br>'+esc(book.chapterCount||0)+'章 · '+fmtWords(book.wordCount)+' · '+fmtViews(book.views)+'</div><div class="tags"><span class="tag">'+esc(book.audienceLabel||'通用')+'</span><span class="tag">'+esc(book.status||'连载中')+'</span>'+(book.sourceName?'<span class="tag">'+esc(book.sourceName)+'</span>':'')+'</div></article>';
+  return '<article class="book-card"><a href="#/book/'+encodeURIComponent(book.id)+'">'+cover(book)+'<h3>'+esc(book.title)+'</h3></a><div class="meta">'+esc(book.author||'佚名')+' · '+esc(book.category||'')+'<br>'+esc(book.chapterCount||0)+'章 · '+fmtWords(book.wordCount)+' · '+fmtViews(book.views)+'</div><div class="tags"><span class="tag">'+esc(book.category||'')+'</span><span class="tag">'+esc(book.status||'连载中')+'</span>'+(book.sourceName?'<span class="tag">'+esc(book.sourceName)+'</span>':'')+'</div></article>';
 }
 async function renderHome(append=false){
   setActive('home');
   if(!append){
-    app.innerHTML=header('home')+'<main class="wrap"><section class="hero"><h1>我的书架</h1><p>公开书源自动同步，本地书架与阅读进度保存在这台设备。</p><form class="searchbar" id="searchForm"><input id="searchInput" placeholder="搜索书名 / 作者" value="'+esc(homeState.q)+'"><button class="btn">搜索</button></form><div class="audience-tabs" id="audienceTabs"></div><div class="category-label" id="categoryLabel"></div><div class="chips" id="chips"></div></section><div id="continueBox"></div><section class="section"><div class="section-head"><h2>热门推荐</h2><span id="bookCount"></span></div><div id="bookGrid" class="grid"><div class="loading">正在加载…</div></div><div style="text-align:center;margin-top:28px"><button class="btn secondary" id="moreBtn" hidden>加载更多</button></div></section></main>';
+    app.innerHTML=header('home')+'<main class="wrap"><section class="hero"><h1>我的书架</h1><p>公开书源自动同步，本地书架与阅读进度保存在这台设备。</p><form class="searchbar" id="searchForm"><input id="searchInput" placeholder="搜索书名 / 作者" value="'+esc(homeState.q)+'"><button class="btn">搜索</button></form><div class="category-label">男频分类</div><div class="chips" id="chips"></div></section><div id="continueBox"></div><section class="section"><div class="section-head"><h2>热门推荐</h2><span id="bookCount"></span></div><div id="bookGrid" class="grid"><div class="loading">正在加载…</div></div><div style="text-align:center;margin-top:28px"><button class="btn secondary" id="moreBtn" hidden>加载更多</button></div></section></main>';
     document.getElementById('searchForm').onsubmit=e=>{e.preventDefault();homeState.q=document.getElementById('searchInput').value.trim();homeState.offset=0;homeState.books=[];loadBooks(false)};
     const recent=latestProgress();
     if(recent){
@@ -108,16 +107,10 @@ async function loadBooks(append){
   if(!append)grid.innerHTML='<div class="loading">正在加载…</div>';
   const params=new URLSearchParams({limit:'24',offset:String(homeState.offset)});
   if(homeState.q)params.set('q',homeState.q);
-  if(homeState.audience&&homeState.audience!=='all')params.set('audience',homeState.audience);
   if(homeState.category&&homeState.category!=='全部')params.set('category',homeState.category);
   try{
     const data=await api('/api/books?'+params);
     homeState.categories=['全部',...(data.categories||[])];
-    const tabs=document.getElementById('audienceTabs');
-    if(tabs)tabs.innerHTML=AUDIENCES.map(item=>'<button class="audience-tab '+(item.value===homeState.audience?'active':'')+'" data-audience="'+item.value+'">'+item.label+'</button>').join('');
-    tabs?.querySelectorAll('[data-audience]').forEach(btn=>btn.onclick=()=>{homeState.audience=btn.dataset.audience;homeState.category='全部';homeState.offset=0;homeState.books=[];loadBooks(false)});
-    const label=document.getElementById('categoryLabel');
-    if(label)label.textContent=homeState.audience==='female'?'女频分类':homeState.audience==='male'?'男频分类':'全部分类';
     homeState.books=append?[...homeState.books,...data.books]:data.books;
     homeState.offset=homeState.books.length;
     const chips=document.getElementById('chips');
@@ -133,7 +126,7 @@ function renderShelf(){
   const books=Object.values(shelf).sort((a,b)=>(b.addedAt||0)-(a.addedAt||0));
   app.innerHTML=header('shelf')+'<main class="wrap"><section class="hero"><h1>书架</h1><p>共 '+books.length+' 本，保存在当前浏览器。</p></section><section class="section"><div class="list">'+(books.length?books.map(book=>{
     const p=progress[book.id];
-    return '<div class="row-card"><a href="#/book/'+encodeURIComponent(book.id)+'">'+cover(book,'small')+'</a><div style="min-width:0"><a href="#/book/'+encodeURIComponent(book.id)+'"><h3>'+esc(book.title)+'</h3></a><div class="meta">'+esc(book.author||'佚名')+' · '+esc(book.category||'其他')+(p?'<br>读到 '+esc(p.chapterTitle||'')+' · '+esc(p.percent||0)+'%':'')+'</div></div><div class="spacer"></div>'+(p?'<a class="btn ghost" href="#/read/'+encodeURIComponent(book.id)+'/'+p.chapterIndex+'">继续</a>':'')+'<button class="icon-btn" data-remove="'+esc(book.id)+'" title="移出书架">×</button></div>';
+    return '<div class="row-card"><a href="#/book/'+encodeURIComponent(book.id)+'">'+cover(book,'small')+'</a><div style="min-width:0"><a href="#/book/'+encodeURIComponent(book.id)+'"><h3>'+esc(book.title)+'</h3></a><div class="meta">'+esc(book.author||'佚名')+' · '+esc(book.category||'')+(p?'<br>读到 '+esc(p.chapterTitle||'')+' · '+esc(p.percent||0)+'%':'')+'</div></div><div class="spacer"></div>'+(p?'<a class="btn ghost" href="#/read/'+encodeURIComponent(book.id)+'/'+p.chapterIndex+'">继续</a>':'')+'<button class="icon-btn" data-remove="'+esc(book.id)+'" title="移出书架">×</button></div>';
   }).join(''):'<div class="empty">书架还是空的，去首页挑一本吧。</div>')+'</div></section></main>';
   app.querySelectorAll('[data-remove]').forEach(btn=>btn.onclick=()=>{delete shelf[btn.dataset.remove];store.set('shelf',shelf);renderShelf();toast('已移出书架')});
 }
@@ -155,7 +148,7 @@ async function renderDetail(id){
     detailState={chapters:chapterData.chapters||[],order:'desc',shown:200,filter:''};
     const p=progress[book.id];
     const inShelf=Boolean(shelf[book.id]);
-    app.innerHTML=header('home')+'<main class="wrap"><section class="detail"><div>'+cover(book,'large')+'</div><div><h1>'+esc(book.title)+'</h1><div class="author">'+esc(book.author||'佚名')+'</div><div class="tags"><span class="tag">'+esc(book.audienceLabel||'通用')+'</span><span class="tag">'+esc(book.category||'其他')+'</span><span class="tag">'+esc(book.status||'连载中')+'</span><span class="tag">'+fmtWords(book.wordCount)+'</span><span class="tag">'+esc(book.chapterCount||0)+'章</span><span class="tag">'+fmtViews(book.views)+'</span></div><p class="intro">'+esc(book.intro||'暂无简介。')+'</p><div class="actions"><a class="btn" href="#/read/'+encodeURIComponent(book.id)+'/'+(p?p.chapterIndex:0)+'">'+(p?'继续阅读':'开始阅读')+'</a><button class="btn secondary" id="shelfBtn">'+(inShelf?'移出书架':'加入书架')+'</button></div><div class="source">'+(book.sourceName?'来源：'+esc(book.sourceName)+(book.sourceUrl?' · <a target="_blank" rel="noopener" href="'+esc(book.sourceUrl)+'">查看原来源</a>':'')+'<br>':'')+(book.license?'授权：'+esc(book.license):'')+'</div></div></section>'
+    app.innerHTML=header('home')+'<main class="wrap"><section class="detail"><div>'+cover(book,'large')+'</div><div><h1>'+esc(book.title)+'</h1><div class="author">'+esc(book.author||'佚名')+'</div><div class="tags"><span class="tag">'+esc(book.category||'')+'</span><span class="tag">'+esc(book.status||'连载中')+'</span><span class="tag">'+fmtWords(book.wordCount)+'</span><span class="tag">'+esc(book.chapterCount||0)+'章</span><span class="tag">'+fmtViews(book.views)+'</span></div><p class="intro">'+esc(book.intro||'暂无简介。')+'</p><div class="actions"><a class="btn" href="#/read/'+encodeURIComponent(book.id)+'/'+(p?p.chapterIndex:0)+'">'+(p?'继续阅读':'开始阅读')+'</a><button class="btn secondary" id="shelfBtn">'+(inShelf?'移出书架':'加入书架')+'</button></div><div class="source">'+(book.sourceName?'来源：'+esc(book.sourceName)+(book.sourceUrl?' · <a target="_blank" rel="noopener" href="'+esc(book.sourceUrl)+'">查看原来源</a>':'')+'<br>':'')+(book.license?'授权：'+esc(book.license):'')+'</div></div></section>'
       +(p?'<section class="section"><a class="continue-card" href="#/read/'+encodeURIComponent(book.id)+'/'+p.chapterIndex+'"><div style="flex:1"><strong>阅读进度</strong><div class="meta">读到 '+esc(p.chapterTitle||'')+' · '+esc(p.percent||0)+'%</div><div class="progress"><i style="width:'+Math.min(100,p.percent||0)+'%"></i></div></div><strong style="color:var(--brand)">继续 ›</strong></a></section>':'')
       +'<section class="section"><div class="section-head"><h2>章节目录</h2><span>共 '+detailState.chapters.length+' 章</span></div><div class="chapter-tools"><input id="chapterFilter" placeholder="搜索章节"><button class="btn secondary" id="orderBtn">倒序</button></div><div class="chapters" id="chapterList"></div><div style="text-align:center;margin-top:18px"><button class="btn secondary" id="moreChapters">显示更多章节</button></div></section></main>';
     document.getElementById('shelfBtn').onclick=e=>{toggleShelf(book);e.currentTarget.textContent=shelf[book.id]?'移出书架':'加入书架'};

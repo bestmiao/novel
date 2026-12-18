@@ -1,5 +1,5 @@
 import { decodeEntities, decodeTextBytes, htmlToText, parseEpub, splitChapters, stripGutenberg } from "./text.js";
-import { normalizeAudience, normalizeCategory, resolveCategoryAndAudience } from "./categories.js";
+import { normalizeCategory, resolveCategory } from "./categories.js";
 
 export const DEFAULT_SOURCES = [
   {
@@ -11,7 +11,7 @@ export const DEFAULT_SOURCES = [
     copyright: false,
     limitPerRun: 1,
     maxBookBytes: 8 * 1024 * 1024,
-    category: "经典",
+    category: "其他",
   },
   {
     type: "standard-ebooks",
@@ -20,7 +20,7 @@ export const DEFAULT_SOURCES = [
     feedUrl: "https://standardebooks.org/feeds/atom/new-releases",
     limitPerRun: 1,
     maxBookBytes: 12 * 1024 * 1024,
-    category: "经典",
+    category: "其他",
   },
   {
     type: "internet-archive",
@@ -29,7 +29,7 @@ export const DEFAULT_SOURCES = [
     query: 'mediatype:texts AND language:chi AND year:[1800 TO 1929] AND (rights:"public domain" OR licenseurl:*publicdomain*)',
     limitPerRun: 1,
     maxBookBytes: 12 * 1024 * 1024,
-    category: "经典",
+    category: "其他",
   },
 ];
 
@@ -58,8 +58,7 @@ export function normalizeSource(source, index = 0) {
     enabled: source.enabled !== false,
     limitPerRun: clampInt(source.limitPerRun, 1, 10, 1),
     maxBookBytes: clampInt(source.maxBookBytes, 1024 * 1024, 64 * 1024 * 1024, 12 * 1024 * 1024),
-    category: normalizeCategory(source.category, "经典"),
-    audience: normalizeAudience(source.audience, "general"),
+    category: normalizeCategory(source.category, "其他"),
   };
 }
 
@@ -162,7 +161,6 @@ async function listGutenberg(source, cursor, fetchImpl) {
     title: book.title || `Gutenberg ${book.id}`,
     author: (book.authors || []).map((a) => a.name).filter(Boolean).join("、"),
     category: source.category,
-    audience: source.audience,
     subjects: book.subjects || [],
     intro: cleanIntro(book.summaries?.[0] || (book.subjects || []).join("；")),
     coverUrl: pickFormat(book.formats, ["image/jpeg", "image/png"]),
@@ -266,7 +264,6 @@ async function listFeed(source, cursor, fetchImpl) {
       title: entry.title,
       author: entry.author,
       category: entry.category || source.category || "其他",
-      audience: source.audience,
       subjects: entry.category ? [entry.category] : [],
       intro: entry.intro,
       coverUrl: entry.coverUrl,
@@ -295,7 +292,6 @@ async function listInternetArchive(source, cursor, fetchImpl) {
     title: firstString(doc.title) || String(doc.identifier),
     author: firstString(doc.creator),
     category: source.category,
-    audience: source.audience,
     subjects: Array.isArray(doc.subject) ? doc.subject : [doc.subject].filter(Boolean),
     intro: cleanIntro(doc.description || doc.subject),
     coverUrl: `https://archive.org/services/img/${encodeURIComponent(doc.identifier)}`,
@@ -381,18 +377,17 @@ export async function downloadCandidate(candidateInput, sourceInput, fetchImpl =
   const title = candidate.title || parsed.title || "未命名";
   const intro = candidate.intro || parsed.intro || "";
   const subjects = [...(candidate.subjects || []), ...(parsed.subjects || [])];
-  const { category, audience } = resolveCategoryAndAudience({
+  const category = resolveCategory({
     category: candidate.category || source.category || subjects[0],
-    audience: candidate.audience || source.audience,
     subjects,
     intro,
     title,
   });
+  if (category === "其他") throw new SkipBookError("不属于都市、重生、官场、言情四类，已跳过");
   return {
     title,
     author: candidate.author || parsed.author || "",
     category,
-    audience,
     intro,
     status: "已完结",
     sourceType: candidate.sourceType,

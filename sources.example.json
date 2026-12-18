@@ -1,6 +1,6 @@
 [
   {
-    "category": "经典",
+    "category": "其他",
     "copyright": false,
     "enabled": true,
     "languages": [
@@ -10,39 +10,35 @@
     "maxBookBytes": 8388608,
     "name": "Project Gutenberg",
     "topic": "fiction",
-    "type": "gutenberg",
-    "audience": "general"
+    "type": "gutenberg"
   },
   {
-    "category": "经典",
+    "category": "其他",
     "enabled": true,
     "feedUrl": "https://standardebooks.org/feeds/atom/new-releases",
     "limitPerRun": 1,
     "maxBookBytes": 12582912,
     "name": "Standard Ebooks",
-    "type": "standard-ebooks",
-    "audience": "general"
+    "type": "standard-ebooks"
   },
   {
-    "category": "经典",
+    "category": "其他",
     "enabled": true,
     "limitPerRun": 1,
     "maxBookBytes": 12582912,
     "name": "Internet Archive",
     "query": "mediatype:texts AND language:chi AND year:[1800 TO 1929] AND (rights:\"public domain\" OR licenseurl:*publicdomain*)",
-    "type": "internet-archive",
-    "audience": "general"
+    "type": "internet-archive"
   },
   {
-    "category": "现代言情",
+    "category": "言情",
     "enabled": false,
     "feedUrl": "https://example.com/catalog.opds",
     "license": "以来源标注为准",
     "limitPerRun": 2,
     "maxBookBytes": 12582912,
     "name": "我的授权 OPDS",
-    "type": "opds",
-    "audience": "female"
+    "type": "opds"
   },
   {
     "category": "官场",
@@ -52,7 +48,6 @@
     "limitPerRun": 2,
     "maxBookBytes": 12582912,
     "name": "我的授权 RSS",
-    "type": "rss",
-    "audience": "male"
+    "type": "rss"
   }
 ]

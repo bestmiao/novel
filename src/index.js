@@ -2,7 +2,7 @@ import { renderApp } from "./ui.js";
 import { gunzipToText } from "./text.js";
 import { syncSources } from "./sync.js";
 import { readContentObject } from "./storage.js";
-import { ALL_CATEGORIES, audienceLabel, categoriesForAudience, CATEGORY_GROUPS, normalizeAudience, normalizeCategory } from "./categories.js";
+import { CATEGORIES, normalizeCategory } from "./categories.js";
 
 const SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
@@ -24,8 +24,6 @@ function mapBook(row) {
     title: row.title,
     author: row.author,
     category: row.category,
-    audience: row.audience || "general",
-    audienceLabel: audienceLabel(row.audience),
     intro: row.intro,
     status: row.status,
     color: row.color,
@@ -80,18 +78,10 @@ function generatedCover(book) {
 async function handleBooks(env, url) {
   const q = (url.searchParams.get("q") || "").trim();
   const category = normalizeCategory((url.searchParams.get("category") || "").trim(), "");
-  const audience = normalizeAudience(url.searchParams.get("audience"), "all");
   const limit = clampInt(url.searchParams.get("limit"), 1, 60, 24);
   const offset = clampInt(url.searchParams.get("offset"), 0, 100000, 0);
-  const where = ["published=1"];
-  const params = [];
-  if (audience === "male") {
-    where.push("audience=?");
-    params.push(audience);
-  } else if (audience === "female") {
-    where.push("audience IN (?, 'general')");
-    params.push(audience);
-  }
+  const where = ["published=1", `category IN (${CATEGORIES.map(() => "?").join(",")})`];
+  const params = [...CATEGORIES];
   if (category && category !== "全部") { where.push("category=?"); params.push(category); }
   if (q) {
     const like = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
@@ -102,16 +92,14 @@ async function handleBooks(env, url) {
   const [rows, totalRow, categoryRows] = await Promise.all([
     all(env, `SELECT * FROM books WHERE ${whereSql} ORDER BY views DESC, updated_at DESC LIMIT ? OFFSET ?`, ...params, limit, offset),
     first(env, `SELECT COUNT(*) AS total FROM books WHERE ${whereSql}`, ...params),
-    all(env, "SELECT category, audience, COUNT(*) AS count FROM books WHERE published=1 GROUP BY category, audience"),
+    all(env, `SELECT category, COUNT(*) AS count FROM books WHERE published=1 AND category IN (${CATEGORIES.map(() => "?").join(",")}) GROUP BY category`, ...CATEGORIES),
   ]);
   return json({
     books: rows.map(mapBook),
     total: totalRow?.total || 0,
-    categories: categoriesForAudience(audience),
-    allCategories: ALL_CATEGORIES,
-    categoryGroups: CATEGORY_GROUPS,
+    categories: [...CATEGORIES],
+    allCategories: [...CATEGORIES],
     categoryCounts: categoryRows,
-    audience,
     limit,
     offset,
   });
@@ -120,7 +108,7 @@ async function handleBooks(env, url) {
 async function handleChapter(env, ctx, bookId, indexValue) {
   const idx = clampInt(indexValue, 0, 1000000, -1);
   if (idx < 0) return json({ error: "章节不存在" }, 404, "no-store");
-  const bookRow = await first(env, "SELECT * FROM books WHERE id=? AND published=1", bookId);
+  const bookRow = await first(env, "SELECT * FROM books WHERE id=? AND published=1 AND category IN ('都市','重生','官场','言情')", bookId);
   if (!bookRow) return json({ error: "小说不存在" }, 404, "no-store");
   const chapterRow = await first(env, "SELECT * FROM chapters WHERE book_id=? AND idx=?", bookId, idx);
   if (!chapterRow) return json({ error: "章节不存在" }, 404, "no-store");
@@ -169,7 +157,7 @@ export default {
       if (!env.DB) return json({ error: "服务尚未完成 D1 配置" }, 503, "no-store");
 
       if (url.pathname === "/api/health") {
-        const row = await first(env, "SELECT COUNT(*) AS books, COALESCE(SUM(chapter_count),0) AS chapters FROM books WHERE published=1");
+        const row = await first(env, "SELECT COUNT(*) AS books, COALESCE(SUM(chapter_count),0) AS chapters FROM books WHERE published=1 AND category IN ('都市','重生','官场','言情')");
         const sync = await all(env, "SELECT source_key,last_run_at,last_status,last_message FROM sync_state ORDER BY source_key");
         const storage = await first(env, "SELECT COUNT(*) AS objects, COALESCE(SUM(byte_length),0) AS bytes, COALESCE(SUM(chunk_count),0) AS chunks FROM content_objects");
         return json({
@@ -184,13 +172,13 @@ export default {
 
       let match = url.pathname.match(/^\/api\/books\/([^/]+)$/);
       if (match) {
-        const row = await first(env, "SELECT * FROM books WHERE id=? AND published=1", decodeURIComponent(match[1]));
+        const row = await first(env, "SELECT * FROM books WHERE id=? AND published=1 AND category IN ('都市','重生','官场','言情')", decodeURIComponent(match[1]));
         return row ? json({ book: mapBook(row) }) : json({ error: "小说不存在" }, 404, "no-store");
       }
       match = url.pathname.match(/^\/api\/books\/([^/]+)\/chapters$/);
       if (match) {
         const bookId = decodeURIComponent(match[1]);
-        const book = await first(env, "SELECT id FROM books WHERE id=? AND published=1", bookId);
+        const book = await first(env, "SELECT id FROM books WHERE id=? AND published=1 AND category IN ('都市','重生','官场','言情')", bookId);
         if (!book) return json({ error: "小说不存在" }, 404, "no-store");
         const chapters = await all(env, "SELECT idx,title,word_count AS wordCount FROM chapters WHERE book_id=? ORDER BY idx", bookId);
         return json({ chapters }, 200, "public, max-age=3600");
@@ -200,7 +188,7 @@ export default {
 
       match = url.pathname.match(/^\/cover\/([^/]+)$/);
       if (match) {
-        const row = await first(env, "SELECT * FROM books WHERE id=? AND published=1", decodeURIComponent(match[1]));
+        const row = await first(env, "SELECT * FROM books WHERE id=? AND published=1 AND category IN ('都市','重生','官场','言情')", decodeURIComponent(match[1]));
         if (!row) return json({ error: "小说不存在" }, 404, "no-store");
         if (row.cover_key) {
           const object = await readContentObject(env, row.cover_key);
